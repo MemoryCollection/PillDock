@@ -5,6 +5,8 @@ import Gtk from 'gi://Gtk';
 
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
+import {SURFACE_COLORS, SURFACE_ORDER} from './surface.js';
+
 // 字符串枚举键 <-> Adw.ComboRow 双向绑定
 function bindCombo(settings, key, row, values) {
     const list = new Gtk.StringList();
@@ -33,38 +35,111 @@ function addSwitch(group, settings, key, title, subtitle = null) {
     return row;
 }
 
+// 背景板颜色色板：每块按当前明暗模式显示对应的真实底色，选中态加蓝环
+function buildColorSwatches(settings) {
+    const box = new Gtk.Box({
+        orientation: Gtk.Orientation.HORIZONTAL,
+        spacing: 2,
+        halign: Gtk.Align.END,
+    });
+    const swatches = [];
+    const isDark = () => settings.get_string('color-scheme') !== 'light';
+    for (const key of SURFACE_ORDER) {
+        const color = SURFACE_COLORS[key];
+        const area = new Gtk.DrawingArea({
+            content_width: 24,
+            content_height: 24,
+            margin_start: 2,
+            margin_end: 2,
+            margin_top: 2,
+            margin_bottom: 2,
+            tooltip_text: color.name,
+        });
+        area.set_draw_func((_area, cr, w, h) => {
+            const [r, g, b] = isDark() ? color.dark : color.light;
+            const cx = w / 2, cy = h / 2, radius = 9;
+            if (settings.get_string('surface-color') === key) {
+                cr.setSourceRGBA(0.23, 0.45, 0.90, 1);
+                cr.setLineWidth(2);
+                cr.arc(cx, cy, radius + 2.5, 0, Math.PI * 2);
+                cr.stroke();
+            }
+            cr.setSourceRGBA(r / 255, g / 255, b / 255, 1);
+            cr.arc(cx, cy, radius, 0, Math.PI * 2);
+            cr.fill();
+            cr.setSourceRGBA(isDark() ? 1 : 0, isDark() ? 1 : 0,
+                isDark() ? 1 : 0, isDark() ? 0.30 : 0.18);
+            cr.setLineWidth(1);
+            cr.arc(cx, cy, radius, 0, Math.PI * 2);
+            cr.stroke();
+        });
+        const gesture = new Gtk.GestureClick();
+        gesture.connect('released', () => settings.set_string('surface-color', key));
+        area.add_controller(gesture);
+        box.append(area);
+        swatches.push(area);
+    }
+    const redraw = () => swatches.forEach(a => a.queue_draw());
+    settings.connect('changed::surface-color', redraw);
+    settings.connect('changed::color-scheme', redraw);
+    return box;
+}
+
 export default class PillDockPreferences extends ExtensionPreferences {
     getPreferencesWidget() {
         const settings = this.getSettings();
         const page = new Adw.PreferencesPage();
 
-        // ===== 外观：样式与配色 =====
+        // ===== 外观：明暗模式、背景板颜色与统一透明度 =====
         const appearance = new Adw.PreferencesGroup({
             title: '外观',
-            description: '顶部胶囊与底部 Dock 共用同一套样式与配色',
+            description: '顶部胶囊与底部 Dock 共用同一套明暗、底色与透明度',
         });
-        const styleRow = new Adw.ComboRow({
-            title: '样式',
-            subtitle: '选择 Dock 与胶囊的视觉风格',
-        });
-        bindCombo(settings, 'dock-style', styleRow, [
-            {label: '精致分组', value: 'refined'},
-            {label: '经典玻璃', value: 'classic'},
-            {label: '极简药丸', value: 'pill'},
-            {label: '深邃哑光', value: 'matte'},
-        ]);
-        appearance.add(styleRow);
-
         const schemeRow = new Adw.ComboRow({
-            title: '配色',
-            subtitle: '自动模式跟随 GNOME 系统明暗切换',
+            title: '明暗模式',
+            subtitle: '仅保留暗色与亮色两种模式',
         });
         bindCombo(settings, 'color-scheme', schemeRow, [
-            {label: '跟随系统', value: 'auto'},
             {label: '暗色', value: 'dark'},
             {label: '亮色', value: 'light'},
         ]);
         appearance.add(schemeRow);
+
+        const colorRow = new Adw.ActionRow({
+            title: '背景板颜色',
+            subtitle: '',
+        });
+        colorRow.add_suffix(buildColorSwatches(settings));
+        const syncColorSubtitle = () => {
+            const key = settings.get_string('surface-color');
+            colorRow.subtitle = SURFACE_COLORS[key]?.name ?? '石墨灰';
+        };
+        settings.connect('changed::surface-color', syncColorSubtitle);
+        syncColorSubtitle();
+        appearance.add(colorRow);
+
+        const opacityRow = new Adw.ActionRow({
+            title: '透明度',
+            subtitle: 'Dock 与胶囊统一使用相同的底板透明度',
+        });
+        const opacityScale = new Gtk.Scale({
+            orientation: Gtk.Orientation.HORIZONTAL,
+            adjustment: new Gtk.Adjustment({
+                value: 88, lower: 20, upper: 100,
+                step_increment: 1, page_increment: 5,
+            }),
+            draw_value: true,
+            value_pos: Gtk.PositionType.RIGHT,
+            digits: 0,
+            hexpand: true,
+            width_request: 190,
+        });
+        opacityScale.set_format_value_func(
+            scale => `${Math.round(scale.get_value())}%`);
+        settings.bind('surface-opacity', opacityScale.get_adjustment(),
+            'value', Gio.SettingsBindFlags.DEFAULT);
+        opacityRow.add_suffix(opacityScale);
+        appearance.add(opacityRow);
 
         const pillStyleRow = new Adw.ComboRow({
             title: '胶囊排版',

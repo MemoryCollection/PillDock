@@ -2,7 +2,6 @@
 // 托盘引擎移植自 ubuntu/gnome-shell-extension-appindicator（GPLv2+，见 tray/LICENSE）。
 // 运行区交互参考 ubuntu/dash-to-dock（GPLv2+，见其 LICENSE）。
 import Clutter from 'gi://Clutter';
-import Gio from 'gi://Gio';
 import GObject from 'gi://GObject';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
@@ -16,6 +15,11 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
 import * as Mounts from './mounts.js';
 import {Intellihide, IntellihideMode} from './intellihide.js';
+import {
+    PILL_LAYOUTS, SURFACE_GEOMETRY, DOCKED_PILL_HEIGHT, DOCKED_TIP,
+    DOCKED_CUT, DOCKED_RADIUS, buildPalette, buildSurfaceStyle,
+    buildDockedPillStyle, parseCssRgba, traceDockedPill,
+} from './surface.js';
 import {PillStatusIndicators} from './pillStatus.js';
 import * as Interfaces from './tray/interfaces.js';
 import {gtype} from './tray/gtype.js';
@@ -31,13 +35,8 @@ const ICON_SIZE = 34;
 const ITEM_SIZE = 40;
 // 托盘图标降为次级层级：仍占 40px 槽位与基线对齐，但字形更小、不与应用图标抢重心
 const TRAY_ICON_SIZE = 20;
-const DOCK_HEIGHT = 56;
-const PILL_HEIGHT = 44;
-// 吸顶模式底板几何（在定版轮廓基础上压低高度，弧线与圆角等比收敛）
-const DOCKED_PILL_HEIGHT = 36;
-const DOCKED_TIP = 10;    // 顶边向左右挑出的尖角
-const DOCKED_CUT = 10;    // 弧线内收到竖直段的高度
-const DOCKED_RADIUS = 15; // 底部大圆角
+const DOCK_HEIGHT = SURFACE_GEOMETRY.dockHeight;
+const PILL_HEIGHT = SURFACE_GEOMETRY.pillHeight;
 const MAGNIFY_MAX_SCALE = 1.35;
 const MAGNIFY_RADIUS = 140;
 const MAGNIFY_DURATION = 140;
@@ -47,162 +46,7 @@ const DRAG_THRESHOLD = 8;
 const LABEL_BUBBLE_OFFSET = 46;
 const LABEL_BUBBLE_FADE = 120;
 
-// 胶囊内部排版方案：分组（带分隔线）/ 极简（无分隔线）
-const PILL_LAYOUTS = {
-    grouped: {
-        height: 40, radius: '20px', pad: '0 12px', gap: '7px',
-        separators: true, clockSize: 13,
-    },
-    minimal: {
-        height: 38, radius: '19px', pad: '0 14px', gap: '10px',
-        separators: false, clockSize: 14,
-    },
-};
-
-// 内置样式表：每套含 dark / light 两套配色，几何参数共用。
-// dock-style 选 classic / pill / matte，color-scheme 选 auto / dark / light。
-const STYLE_PRESETS = {
-    classic: {
-        dockHeight: 56, pillHeight: 44,
-        radiusDock: '18px', radiusPill: '22px',
-        padDock: '4px 8px', padPill: '0 10px',
-        gapDock: '6px', gapPill: '4px',
-        sepPad: '0px',
-        dark: {
-            bg: 'rgba(28, 28, 32, 0.72)',
-            border: '1px solid rgba(255, 255, 255, 0.14)',
-            hi: 'rgba(255, 255, 255, 0.10)',
-            shadow: '0 8px 30px rgba(0, 0, 0, 0.42)',
-            fg: '#f2f2f2', sep: 'rgba(255, 255, 255, 0.18)',
-        },
-        light: {
-            bg: 'rgba(246, 246, 248, 0.76)',
-            border: '1px solid rgba(0, 0, 0, 0.10)',
-            hi: 'rgba(255, 255, 255, 0.70)',
-            shadow: '0 8px 28px rgba(30, 36, 60, 0.16)',
-            fg: '#232326', sep: 'rgba(0, 0, 0, 0.14)',
-        },
-    },
-    pill: {
-        dockHeight: 52, pillHeight: 40,
-        radiusDock: '999px', radiusPill: '999px',
-        padDock: '4px 10px', padPill: '0 14px',
-        gapDock: '4px', gapPill: '6px',
-        sepPad: '0px',
-        dark: {
-            bg: 'rgba(24, 24, 27, 0.90)',
-            border: '0px solid transparent',
-            hi: 'rgba(255, 255, 255, 0.08)',
-            shadow: '0 6px 26px rgba(0, 0, 0, 0.38)',
-            fg: '#f4f4f5', sep: 'rgba(255, 255, 255, 0.16)',
-        },
-        light: {
-            bg: 'rgba(255, 255, 255, 0.92)',
-            border: '0px solid transparent',
-            hi: 'rgba(255, 255, 255, 0.85)',
-            shadow: '0 6px 24px rgba(30, 36, 60, 0.14)',
-            fg: '#1f1f22', sep: 'rgba(0, 0, 0, 0.12)',
-        },
-    },
-    matte: {
-        dockHeight: 56, pillHeight: 44,
-        radiusDock: '12px', radiusPill: '14px',
-        padDock: '4px 8px', padPill: '0 10px',
-        gapDock: '5px', gapPill: '3px',
-        sepPad: '0px',
-        dark: {
-            bg: 'rgba(22, 22, 25, 0.98)',
-            border: '1px solid rgba(255, 255, 255, 0.07)',
-            hi: 'rgba(255, 255, 255, 0.05)',
-            shadow: '0 4px 18px rgba(0, 0, 0, 0.30)',
-            fg: '#e8e8ea', sep: 'rgba(255, 255, 255, 0.10)',
-        },
-        light: {
-            bg: 'rgba(250, 250, 251, 0.98)',
-            border: '1px solid rgba(0, 0, 0, 0.07)',
-            hi: 'rgba(255, 255, 255, 0.60)',
-            shadow: '0 4px 16px rgba(30, 36, 60, 0.10)',
-            fg: '#2a2a2d', sep: 'rgba(0, 0, 0, 0.09)',
-        },
-    },
-    // 精致分组：图标槽位留呼吸空间，分区细分隔线两侧留白，网格按钮独立成块
-    refined: {
-        dockHeight: 56, pillHeight: 40,
-        radiusDock: '18px', radiusPill: '20px',
-        padDock: '4px 8px', padPill: '0 12px',
-        gapDock: '2px', gapPill: '7px',
-        sepPad: '6px',
-        dark: {
-            bg: 'rgba(26, 28, 34, 0.86)',
-            border: '1px solid rgba(255, 255, 255, 0.14)',
-            hi: 'rgba(255, 255, 255, 0.10)',
-            shadow: '0 10px 32px rgba(0, 0, 0, 0.46)',
-            fg: '#f1f2f5', sep: 'rgba(255, 255, 255, 0.20)',
-        },
-        light: {
-            bg: 'rgba(250, 250, 252, 0.90)',
-            border: '1px solid rgba(0, 0, 0, 0.10)',
-            hi: 'rgba(255, 255, 255, 0.70)',
-            shadow: '0 10px 30px rgba(30, 36, 60, 0.18)',
-            fg: '#1f2128', sep: 'rgba(0, 0, 0, 0.14)',
-        },
-    },
-};
-
-function buildSurfaceStyle(preset, c, radius, pad, gap, fg) {
-    return `
-        background-color: ${c.bg};
-        border: ${c.border};
-        border-radius: ${radius};
-        box-shadow: ${c.shadow}, inset 0 1px 0 ${c.hi};
-        padding: ${pad};
-        spacing: ${gap};
-        ${fg ? `color: ${fg};` : ''}
-    `;
-}
-
-// 吸顶模式底板：清空 CSS 圆角背景，改由 St.DrawingArea 自绘异形轮廓
-function buildDockedPillStyle(pad, gap, fg) {
-    return `
-        background-color: transparent;
-        border: 0px solid transparent;
-        border-radius: 0px;
-        box-shadow: none;
-        padding: ${pad};
-        spacing: ${gap};
-        ${fg ? `color: ${fg};` : ''}
-    `;
-}
-
-// 解析 rgba(r, g, b, a) / rgb(...) 为 0..1 的浮点分量，供 Cairo 自绘使用
-function parseCssRgba(css, fallback = [0, 0, 0, 1]) {
-    const m = String(css).match(
-        /rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/);
-    if (!m)
-        return fallback;
-    return [
-        Number(m[1]) / 255, Number(m[2]) / 255, Number(m[3]) / 255,
-        m[4] === undefined ? 1 : Number(m[4]),
-    ];
-}
-
-// 吸顶胶囊底板轮廓：顶边挑出尖角 → 二次贝塞尔弧线内收 → 竖直段 → 底部大圆角
-function traceDockedPill(cr, width, height, tip, cut, r) {
-    const left = tip, right = width - tip;
-    const yr = height - r;
-    cr.moveTo(0, 0);
-    cr.lineTo(width, 0);
-    // 右上 Q(right, 0) (right, cut) 展开为三次贝塞尔
-    cr.curveTo(width - (2 * tip) / 3, 0, right, cut / 3, right, cut);
-    cr.lineTo(right, yr);
-    cr.arc(right - r, yr, r, 0, Math.PI / 2);
-    cr.lineTo(left + r, height);
-    cr.arc(left + r, yr, r, Math.PI / 2, Math.PI);
-    cr.lineTo(left, cut);
-    // 左上 Q(left, 0) (0, 0)
-    cr.curveTo(left, cut / 3, (2 * tip) / 3, 0, 0, 0);
-    cr.closePath();
-}
+// 底板几何、明暗/色调配色、吸顶轮廓工具统一见 ./surface.js
 
 // 吸顶异形底板：GNOME 50 已移除 Clutter.Canvas，改用 St.DrawingArea
 // 覆写 vfunc_repaint() 并用 Cairo 自绘轮廓；作为 _pill 下方的独立背景层。
@@ -222,14 +66,13 @@ const PillDockedBackdrop = GObject.registerClass({
 });
 
 // 构造期的默认样式，enable() 后由 _applyStyle() 按设置覆盖
+const DEFAULT_PALETTE = buildPalette('slate', true, 88);
 const DOCK_STYLE = buildSurfaceStyle(
-    STYLE_PRESETS.classic, STYLE_PRESETS.classic.dark,
-    STYLE_PRESETS.classic.radiusDock, STYLE_PRESETS.classic.padDock,
-    STYLE_PRESETS.classic.gapDock);
+    DEFAULT_PALETTE, SURFACE_GEOMETRY.radiusDock,
+    SURFACE_GEOMETRY.padDock, SURFACE_GEOMETRY.gapDock);
 const PILL_STYLE = buildSurfaceStyle(
-    STYLE_PRESETS.classic, STYLE_PRESETS.classic.dark,
-    STYLE_PRESETS.classic.radiusPill, STYLE_PRESETS.classic.padPill,
-    STYLE_PRESETS.classic.gapPill, STYLE_PRESETS.classic.dark.fg);
+    DEFAULT_PALETTE, SURFACE_GEOMETRY.radiusPill,
+    SURFACE_GEOMETRY.padPill, SURFACE_GEOMETRY.gapPill, DEFAULT_PALETTE.fg);
 
 // GNOME 顶栏内置角色：排序时放在扩展指示器之后
 const PANEL_INTERNAL_ROLES = new Set([
@@ -322,8 +165,9 @@ export default class PillDockExtension extends Extension.Extension {
                 () => this._syncTopPanel()),
             settings.connect('changed::takeover-system-menu',
                 () => this._syncTopPanel()),
-            settings.connect('changed::dock-style', () => this._applyStyle()),
             settings.connect('changed::color-scheme', () => this._applyStyle()),
+            settings.connect('changed::surface-color', () => this._applyStyle()),
+            settings.connect('changed::surface-opacity', () => this._applyStyle()),
             settings.connect('changed::pill-style', () => this._applyStyle()),
             settings.connect('changed::pill-dock-mode', () => this._applyStyle()),
             settings.connect('changed::pill-show-values', () => this._pillStatus?.sync()),
@@ -345,15 +189,6 @@ export default class PillDockExtension extends Extension.Extension {
         ];
         // 托盘图标出现/消失/拿到 PID 时，重算运行区去重
         TrayHost.setOnChange?.(() => this._refreshApps());
-        // auto 模式跟随 GNOME 系统明暗（org.gnome.desktop.interface color-scheme）
-        this._interfaceSettings = new Gio.Settings({
-            schema_id: 'org.gnome.desktop.interface',
-        });
-        this._systemSchemeId = this._interfaceSettings.connect(
-            'changed::color-scheme', () => {
-                if (this._settings?.get_string('color-scheme') === 'auto')
-                    this._applyStyle();
-            });
         this._applyStyle();
         this._takeoverEnabled = false;
         this._adoptedIndicators = new Map();
@@ -669,11 +504,6 @@ export default class PillDockExtension extends Extension.Extension {
                 this._settings?.disconnect(id);
             this._settingsChangedIds = [];
         }
-        if (this._systemSchemeId) {
-            this._interfaceSettings?.disconnect(this._systemSchemeId);
-            this._systemSchemeId = 0;
-        }
-        this._interfaceSettings = null;
         this._settings = null;
         this._mountsProvider?.destroy();
         this._mountsProvider = null;
@@ -898,23 +728,21 @@ export default class PillDockExtension extends Extension.Extension {
     _applyStyle() {
         if (!this._settings || !this._dock || !this._pill)
             return;
-        const styleName = this._settings.get_string('dock-style');
-        const preset = STYLE_PRESETS[styleName] ?? STYLE_PRESETS.classic;
         const layout = PILL_LAYOUTS[this._settings.get_string('pill-style')] ??
             PILL_LAYOUTS.grouped;
-        const scheme = this._settings.get_string('color-scheme');
-        const systemDark =
-            this._interfaceSettings?.get_string('color-scheme') === 'prefer-dark';
-        const dark = scheme === 'dark' || (scheme === 'auto' && systemDark);
-        const c = dark ? preset.dark : preset.light;
+        const dark = this._settings.get_string('color-scheme') !== 'light';
+        const c = buildPalette(
+            this._settings.get_string('surface-color'), dark,
+            this._settings.get_int('surface-opacity'));
 
         const docked = this._settings.get_string('pill-dock-mode') === 'docked';
         this._dockedMode = docked;
         this._pillColors = c;
-        this._dock.height = preset.dockHeight;
+        this._dock.height = SURFACE_GEOMETRY.dockHeight;
         this._pill.height = docked ? DOCKED_PILL_HEIGHT : layout.height;
-        this._dock.set_style(buildSurfaceStyle(preset, c,
-            preset.radiusDock, preset.padDock, preset.gapDock));
+        this._dock.set_style(buildSurfaceStyle(c,
+            SURFACE_GEOMETRY.radiusDock, SURFACE_GEOMETRY.padDock,
+            SURFACE_GEOMETRY.gapDock));
         if (docked) {
             this._pill.set_style(buildDockedPillStyle(
                 layout.pad, layout.gap, c.fg));
@@ -922,7 +750,7 @@ export default class PillDockExtension extends Extension.Extension {
             this._syncPillBackdrop();
         } else {
             this._pillBackdrop.hide();
-            this._pill.set_style(buildSurfaceStyle(preset, c,
+            this._pill.set_style(buildSurfaceStyle(c,
                 layout.radius, layout.pad, layout.gap, c.fg));
         }
         this._sysMenuFg = c.fg;
@@ -933,7 +761,7 @@ export default class PillDockExtension extends Extension.Extension {
         this._refreshBubbleStyle(dark);
         this._pillStatus?.setStyle(c.fg, this._sysMenuHover);
         for (const sep of this._separators)
-            sep.set_style(`padding: ${preset.sepPad};`);
+            sep.set_style(`padding: ${SURFACE_GEOMETRY.sepPad};`);
         for (const line of this._separatorLines ?? [])
             line.set_style(`background-color: ${c.sep};`);
         for (const sep of this._pillSeparators ?? [])
@@ -963,7 +791,7 @@ export default class PillDockExtension extends Extension.Extension {
     // 在边缘形成灰黑边），仅保留与 Dock 一致的 1px 描边与顶部内高光。
     _drawPillBackdrop(cr, width, height) {
         const w = width, h = height;
-        const c = this._pillColors ?? STYLE_PRESETS.classic.dark;
+        const c = this._pillColors ?? DEFAULT_PALETTE;
         const [r, g, b, a] = parseCssRgba(c.bg, [0, 0, 0, 1]);
         // 底板本体
         traceDockedPill(cr, w, h, DOCKED_TIP, DOCKED_CUT, DOCKED_RADIUS);
