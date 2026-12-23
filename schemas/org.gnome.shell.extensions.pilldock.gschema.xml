@@ -50,5 +50,25 @@
       <summary>Running app order</summary>
       <description>Manual order of unpinned running apps in the Dock</description>
     </key>
+    <key name="show-mounts" type="b">
+      <default>true</default>
+      <summary>Show mounted volumes and devices</summary>
+      <description>Show removable volumes and devices in the Dock</description>
+    </key>
+    <key name="show-mounts-only-mounted" type="b">
+      <default>false</default>
+      <summary>Only show mounted volumes</summary>
+      <description>Do not show unmounted removable volumes</description>
+    </key>
+    <key name="show-mounts-network" type="b">
+      <default>true</default>
+      <summary>Show network volumes</summary>
+      <description>Include network volumes in the Dock</description>
+    </key>
+    <key name="show-apps-button" type="b">
+      <default>true</default>
+      <summary>Show applications button</summary>
+      <description>Show the Show Applications button at the end of the Dock</description>
+    </key>
   </schema>
 </schemalist>

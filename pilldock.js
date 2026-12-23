@@ -11,6 +11,7 @@ import * as AppFavorites from 'resource:///org/gnome/shell/ui/appFavorites.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
+import * as Mounts from './mounts.js';
 import * as Interfaces from './tray/interfaces.js';
 import {SettingsManager} from './tray/settingsManager.js';
 import * as StatusNotifierWatcher from './tray/statusNotifierWatcher.js';
@@ -61,6 +62,7 @@ export default class PillDockExtension extends Extension.Extension {
         this._isEnabled = false;
         this._statusNotifierWatcher = null;
         this._appIcons = new Map(); // appId -> {container, button, menu, indicator, dots, signals, app}
+        this._mountIcons = new Map(); // volumeId -> {container, button, menu, icon, entry}
         this._drag = null; // 拖动排序状态
         this._suppressRefresh = false; // 批量重排收藏时抑制 changed 刷新
         this._stageReleaseId = 0;
@@ -99,6 +101,24 @@ export default class PillDockExtension extends Extension.Extension {
             'app-state-changed', () => this._refreshApps());
         this._focusWindowId = global.display.connect(
             'notify::focus-window', () => this._refreshIndicators());
+        // getSettings() 每次返回新实例，必须持有单一实例，否则临时实例被 GC 后
+        // changed 信号处理器失效（设置界面切换开关不会触发刷新）。
+        const settings = this._settings = this.getSettings();
+        this._settingsChangedIds = [
+            settings.connect('changed::show-mounts', () => this._syncMounts()),
+            settings.connect('changed::show-mounts-only-mounted',
+                () => this._syncMounts()),
+            settings.connect('changed::show-mounts-network', () => this._syncMounts()),
+            settings.connect('changed::show-apps-button',
+                () => this._syncShowAppsButton()),
+        ];
+        this._mountsProvider = new Mounts.MountsProvider({
+            showNetwork: settings.get_boolean('show-mounts-network'),
+            onlyMounted: settings.get_boolean('show-mounts-only-mounted'),
+            onChange: entries => this._refreshMounts(entries),
+        });
+        this._syncShowAppsButton();
+        this._refreshMounts(this._mountsProvider.getEntries());
         this._refreshApps();
 
         this._stageMotionId = global.stage.connect('motion-event',
@@ -124,6 +144,7 @@ export default class PillDockExtension extends Extension.Extension {
                 const coords = [px, py];
                 this._updateMagnification(coords);
                 this._updateDrag(coords);
+                this._updateSeparators();
                 // Wayland 下 button-release-event 可能丢失，用左键掩码兜底松手
                 if (this._drag?.active) {
                     if (mask & Clutter.ModifierType.BUTTON1_MASK)
@@ -156,6 +177,17 @@ export default class PillDockExtension extends Extension.Extension {
             global.display.disconnect(this._focusWindowId);
             this._focusWindowId = 0;
         }
+        if (this._settingsChangedIds) {
+            for (const id of this._settingsChangedIds)
+                this._settings?.disconnect(id);
+            this._settingsChangedIds = [];
+        }
+        this._settings = null;
+        this._mountsProvider?.destroy();
+        this._mountsProvider = null;
+        for (const item of this._mountIcons.values())
+            this._destroyMountIcon(item);
+        this._mountIcons.clear();
         if (this._favoritesChangedId) {
             this._favorites.disconnect(this._favoritesChangedId);
             this._favoritesChangedId = 0;
@@ -203,28 +235,54 @@ export default class PillDockExtension extends Extension.Extension {
         this._dockWidthId = this._dock.connect('notify::width',
             () => this._centerDock());
 
-        // 运行中程序区（与托盘区图标规格完全一致）
-        this._appsBox = new St.BoxLayout({
+        // 每个分区套一个固定高度 ITEM_SIZE 的透明框架，统一所有图标尺寸与对齐基线；
+        // 空分区时连同相邻分隔线一起隐藏，不占宽度。
+        const createFrame = (content) => {
+            const frame = new St.Bin({
+                height: ITEM_SIZE,
+                yAlign: Clutter.ActorAlign.END,
+            });
+            frame.set_child(content);
+            this._dock.add_child(frame);
+            return frame;
+        };
+        const createBox = () => new St.BoxLayout({
             xExpand: false,
             yAlign: Clutter.ActorAlign.END,
         });
-        this._dock.add_child(this._appsBox);
 
-        // 分隔线
-        this._separator = new St.Bin({
-            width: 1,
-            height: 28,
-            yAlign: Clutter.ActorAlign.CENTER,
-            style: 'background-color: rgba(255, 255, 255, 0.18);',
-        });
-        this._dock.add_child(this._separator);
+        this._separators = [];
+        const addSeparator = () => {
+            const sep = new St.Bin({
+                width: 1,
+                height: 28,
+                yAlign: Clutter.ActorAlign.CENTER,
+                style: 'background-color: rgba(255, 255, 255, 0.18);',
+            });
+            sep.hide();
+            this._dock.add_child(sep);
+            this._separators.push(sep);
+        };
 
+        // 运行中程序区
+        this._appsBox = createBox();
+        this._appsFrame = createFrame(this._appsBox);
+
+        addSeparator();
+        // 卷宗与设备区（U 盘、移动硬盘、网络卷等）
+        this._mountsBox = createBox();
+        this._mountsFrame = createFrame(this._mountsBox);
+
+        addSeparator();
         // 系统托盘区
-        this._trayBox = new St.BoxLayout({
-            xExpand: false,
-            yAlign: Clutter.ActorAlign.END,
-        });
-        this._dock.add_child(this._trayBox);
+        this._trayBox = createBox();
+        this._trayFrame = createFrame(this._trayBox);
+
+        addSeparator();
+        // 「显示应用程序」按钮（打开 GNOME 应用网格）
+        this._showAppsBtn = this._createShowAppsButton();
+        this._launcherFrame = createFrame(this._showAppsBtn);
+        this._updateSeparators();
 
         Main.layoutManager.addChrome(this._pill);
         Main.layoutManager.addChrome(this._dock);
@@ -255,6 +313,189 @@ export default class PillDockExtension extends Extension.Extension {
             monitor.y + monitor.height - 12 - this._dock.height);
     }
 
+    // ===== 卷宗与设备区 + 显示应用程序按钮 =====
+    _createShowAppsButton() {
+        const icon = new St.Icon({
+            iconName: 'view-app-grid-symbolic',
+            iconSize: ICON_SIZE,
+        });
+        const button = new St.Button({
+            width: ITEM_SIZE,
+            height: ITEM_SIZE,
+            child: icon,
+            xAlign: Clutter.ActorAlign.CENTER,
+            yAlign: Clutter.ActorAlign.CENTER,
+            accessibleName: '显示应用程序',
+        });
+        button.connect('clicked', () => this._toggleShowApps());
+        const container = new St.Widget({
+            layoutManager: new Clutter.BinLayout(),
+            width: ITEM_SIZE,
+            height: ITEM_SIZE,
+        });
+        container.add_child(button);
+        container.set_pivot_point(0.5, 1.0);
+        return container;
+    }
+
+    _toggleShowApps() {
+        const controls = Main.overview._overview?.controls;
+        if (Main.overview.visible && controls?.appDisplay?.visible)
+            Main.overview.hide();
+        else
+            Main.overview.showApps();
+    }
+
+    _syncShowAppsButton() {
+        if (!this._showAppsBtn)
+            return;
+        this._showAppsBtn.visible = this._settings.get_boolean('show-apps-button');
+        this._updateSeparators();
+    }
+
+    // 空分区隐藏其透明框架与相邻分隔线；非空分区按统一 ITEM_SIZE 框架对齐
+    _updateSeparators() {
+        if (!this._separators || !this._appsBox)
+            return;
+        const frames = [
+            this._appsFrame,
+            this._mountsFrame,
+            this._trayFrame,
+            this._launcherFrame,
+        ];
+        const hasContent = [
+            this._appsBox.get_children().length > 0,
+            (this._mountsBox?.get_children().length ?? 0) > 0,
+            (this._trayBox?.get_children().length ?? 0) > 0,
+            !!this._showAppsBtn?.visible,
+        ];
+        for (let i = 0; i < frames.length; i++)
+            frames[i].visible = hasContent[i];
+        // 分隔线 i 位于分区 i 与 i+1 之间：仅当右侧分区有内容、且左侧已有可见分区时显示
+        let leftVisible = false;
+        for (let i = 0; i < this._separators.length; i++) {
+            leftVisible = leftVisible || hasContent[i];
+            this._separators[i].visible = leftVisible && hasContent[i + 1];
+        }
+    }
+
+    _syncMounts() {
+        if (!this._mountsProvider)
+            return;
+        const settings = this._settings;
+        this._mountsProvider.setOptions({
+            showNetwork: settings.get_boolean('show-mounts-network'),
+            onlyMounted: settings.get_boolean('show-mounts-only-mounted'),
+        });
+        this._refreshMounts(this._mountsProvider.getEntries());
+    }
+
+    _refreshMounts(entries) {
+        if (!this._mountsBox)
+            return;
+        const list = this._settings.get_boolean('show-mounts') ? entries : [];
+        const wanted = new Set(list.map(e => e.id));
+
+        for (const [id, item] of this._mountIcons) {
+            if (!wanted.has(id)) {
+                this._destroyMountIcon(item);
+                this._mountIcons.delete(id);
+            }
+        }
+        let index = 0;
+        for (const entry of list) {
+            let item = this._mountIcons.get(entry.id);
+            if (!item) {
+                item = this._createMountIcon(entry);
+                this._mountIcons.set(entry.id, item);
+                this._mountsBox.add_child(item.container);
+            } else {
+                item.entry = entry;
+                item.icon.gicon = entry.gicon;
+                item.icon.iconName = entry.gicon ? '' : Mounts.FALLBACK_ICON;
+                item.button.accessibleName = entry.name;
+            }
+            this._mountsBox.set_child_at_index(item.container, index++);
+        }
+        this._updateSeparators();
+    }
+
+    _createMountIcon(entry) {
+        const icon = new St.Icon({
+            gicon: entry.gicon ?? undefined,
+            iconName: entry.gicon ? undefined : Mounts.FALLBACK_ICON,
+            iconSize: ICON_SIZE,
+            fallbackIconName: Mounts.FALLBACK_ICON,
+        });
+        icon.reactive = false;
+        icon.xAlign = Clutter.ActorAlign.CENTER;
+        icon.yAlign = Clutter.ActorAlign.CENTER;
+
+        const button = new St.Button({
+            width: ITEM_SIZE,
+            height: ITEM_SIZE,
+            child: icon,
+            xAlign: Clutter.ActorAlign.CENTER,
+            yAlign: Clutter.ActorAlign.CENTER,
+            accessibleName: entry.name,
+        });
+        button.connect('button-press-event', (actor, event) => {
+            const current = this._mountIcons.get(entry.id)?.entry ?? entry;
+            const btn = event.get_button();
+            if (btn === 3) {
+                this._showMountMenu(current);
+                return Clutter.EVENT_STOP;
+            }
+            if (btn === 1 || btn === 2) {
+                Mounts.openEntry(current);
+                return Clutter.EVENT_STOP;
+            }
+            return Clutter.EVENT_PROPAGATE;
+        });
+
+        const container = new St.Widget({
+            layoutManager: new Clutter.BinLayout(),
+            width: ITEM_SIZE,
+            height: ITEM_SIZE,
+        });
+        container.add_child(button);
+        container.set_pivot_point(0.5, 1.0);
+
+        const menu = new PopupMenu.PopupMenu(button, 0.5, St.Side.BOTTOM);
+        menu.actor.hide(); // 同运行区菜单，避免空 BoxPointer 露在 (0,0)
+        Main.layoutManager.uiGroup.add_child(menu.actor);
+        this._menuManager.addMenu(menu);
+
+        return {container, button, menu, icon, entry};
+    }
+
+    _destroyMountIcon(item) {
+        item.menu.destroy();
+        item.container.destroy();
+    }
+
+    _showMountMenu(entry) {
+        const item = this._mountIcons.get(entry.id);
+        if (!item)
+            return;
+        entry = item.entry;
+        const {menu} = item;
+        this._resetMagnification();
+        if (menu.isOpen)
+            menu.close(false);
+        menu.removeAll();
+        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(entry.name));
+        if (entry.mount)
+            menu.addAction('打开', () => Mounts.openEntry(entry));
+        if (!entry.mount && entry.volume.can_mount())
+            menu.addAction('挂载', () => Mounts.mountEntry(entry));
+        if (entry.mount?.can_unmount())
+            menu.addAction('卸载', () => Mounts.unmountEntry(entry));
+        if (entry.volume.can_eject() || entry.mount?.can_eject())
+            menu.addAction('弹出', () => Mounts.ejectEntry(entry));
+        menu.open(true);
+    }
+
     _refreshApps() {
         // 外部事件（应用启动/收藏变化）在拖动中到来时先结束拖动，避免顺序错乱
         if (this._drag)
@@ -272,7 +513,7 @@ export default class PillDockExtension extends Extension.Extension {
         }
         // 运行中但未固定的应用：按自定义顺序（running-order）排列，其余按运行顺序追加
         const unpinned = [...runningMap.entries()].filter(([id]) => !desired.has(id));
-        const order = this.getSettings().get_strv('running-order');
+        const order = this._settings.get_strv('running-order');
         const orderIndex = new Map(order.map((id, i) => [id, i]));
         unpinned.sort(([a], [b]) =>
             (orderIndex.get(a) ?? Infinity) - (orderIndex.get(b) ?? Infinity));
@@ -299,6 +540,7 @@ export default class PillDockExtension extends Extension.Extension {
             this._appsBox.set_child_at_index(this._appIcons.get(id).container, index++);
 
         this._refreshIndicators();
+        this._updateSeparators();
     }
 
     _createAppIcon(app) {
@@ -523,7 +765,7 @@ export default class PillDockExtension extends Extension.Extension {
                 if (cur !== newPinned[i])
                     this._favorites.moveFavoriteToPos(newPinned[i], i);
             }
-            this.getSettings().set_strv('running-order', newRunning);
+            this._settings.set_strv('running-order', newRunning);
         } finally {
             this._suppressRefresh = false;
         }
@@ -685,6 +927,8 @@ export default class PillDockExtension extends Extension.Extension {
         const actors = [
             ...this._appsBox.get_children().filter(
                 c => c !== this._drag?.placeholder),
+            ...(this._mountsBox?.get_children() ?? []),
+            ...(this._showAppsBtn?.visible ? [this._showAppsBtn] : []),
             ...TrayHost.getIconActors(),
         ];
 
@@ -717,6 +961,8 @@ export default class PillDockExtension extends Extension.Extension {
         const actors = [
             ...(this._appsBox?.get_children() ?? []).filter(
                 c => c !== this._drag?.placeholder),
+            ...(this._mountsBox?.get_children() ?? []),
+            ...(this._showAppsBtn?.visible ? [this._showAppsBtn] : []),
             ...TrayHost.getIconActors(),
         ];
         for (const actor of actors) {
@@ -755,8 +1001,14 @@ export default class PillDockExtension extends Extension.Extension {
         this._dock = null;
         this._pill = null;
         this._appsBox = null;
+        this._mountsBox = null;
         this._trayBox = null;
-        this._separator = null;
+        this._showAppsBtn = null;
+        this._appsFrame = null;
+        this._mountsFrame = null;
+        this._trayFrame = null;
+        this._launcherFrame = null;
+        this._separators = null;
     }
 
     _maybeEnableTray() {
