@@ -286,23 +286,28 @@ export default class PillDockExtension extends Extension.Extension {
         // 监听每个窗口 actor 的 notify::allocation：窗口最大化/铺满/还原时
         // 不会触发前两个信号，只有 allocation 变化才能让抑制状态及时同步。
         this._unredirectInhibited = false;
+        this._unredirectTimeoutId = 0;
         this._unredirectWindowSignals = new Map();
         this._unredirectSignalIds = [
             [global.display, global.display.connect('in-fullscreen-changed',
-                () => this._updateUnredirect())],
+                () => this._scheduleUnredirectUpdate())],
             [global.display, global.display.connect('workareas-changed',
-                () => this._updateUnredirect())],
+                () => this._scheduleUnredirectUpdate())],
+            // Alt+Tab 切换走 focus-window 变化：切到已最大化的窗口时 allocation
+            // 不变、in-fullscreen/workareas 也不变，必须靠此信号触发重算。
+            [global.display, global.display.connect('notify::focus-window',
+                () => this._scheduleUnredirectUpdate())],
             [global.display, global.display.connect('window-created',
                 (display, metaWindow) => {
                     this._trackUnredirectWindow(metaWindow.get_compositor_private());
-                    this._updateUnredirect();
+                    this._scheduleUnredirectUpdate();
                 })],
             [global.workspace_manager, global.workspace_manager.connect(
-                'active-workspace-changed', () => this._updateUnredirect())],
+                'active-workspace-changed', () => this._scheduleUnredirectUpdate())],
             [this._dock, this._dock.connect('notify::visible',
-                () => this._updateUnredirect())],
+                () => this._scheduleUnredirectUpdate())],
             [this._pill, this._pill.connect('notify::visible',
-                () => this._updateUnredirect())],
+                () => this._scheduleUnredirectUpdate())],
         ];
         for (const wa of global.get_window_actors())
             this._trackUnredirectWindow(wa);
@@ -351,7 +356,7 @@ export default class PillDockExtension extends Extension.Extension {
         if (!wa || this._unredirectWindowSignals?.has(wa))
             return;
         const ids = [
-            wa.connect('notify::allocation', () => this._updateUnredirect()),
+            wa.connect('notify::allocation', () => this._scheduleUnredirectUpdate()),
             wa.connect('destroy', () => this._untrackUnredirectWindow(wa)),
         ];
         this._unredirectWindowSignals.set(wa, ids);
@@ -366,6 +371,20 @@ export default class PillDockExtension extends Extension.Extension {
                 wa.disconnect(id);
         }
         this._unredirectWindowSignals.delete(wa);
+    }
+
+    // 窗口切换/最大化有动画，瞬间 buffer_rect 可能还没铺满导致误判为不抑制；
+    // 立即算一次，再延时等动画与 modal 的 unredirect 计数稳定后重算兜底。
+    _scheduleUnredirectUpdate() {
+        this._updateUnredirect();
+        if (this._unredirectTimeoutId)
+            GLib.Source.remove(this._unredirectTimeoutId);
+        this._unredirectTimeoutId = GLib.timeout_add(
+            GLib.PRIORITY_DEFAULT, 250, () => {
+                this._unredirectTimeoutId = 0;
+                this._updateUnredirect();
+                return GLib.SOURCE_REMOVE;
+            });
     }
 
     _updateUnredirect() {
@@ -430,6 +449,10 @@ export default class PillDockExtension extends Extension.Extension {
         if (this._magnifyTimerId) {
             GLib.Source.remove(this._magnifyTimerId);
             this._magnifyTimerId = 0;
+        }
+        if (this._unredirectTimeoutId) {
+            GLib.Source.remove(this._unredirectTimeoutId);
+            this._unredirectTimeoutId = 0;
         }
         if (this._unredirectSignalIds) {
             for (const [obj, id] of this._unredirectSignalIds)
