@@ -111,7 +111,15 @@ export default class PillDockExtension extends Extension.Extension {
             settings.connect('changed::show-mounts-network', () => this._syncMounts()),
             settings.connect('changed::show-apps-button',
                 () => this._syncShowAppsButton()),
+            settings.connect('changed::hide-overview-dash',
+                () => this._syncOverviewDash()),
         ];
+        this._overviewDash = Main.overview._overview?.controls?.dash ?? null;
+        this._overviewDashWasVisible = this._overviewDash?.visible ?? true;
+        // 概览显示时兜底隐藏内置 dash，防止 GNOME 概览动画把它重新显示出来
+        this._overviewShowingId = Main.overview.connect('showing',
+            () => this._syncOverviewDash());
+        this._syncOverviewDash();
         this._mountsProvider = new Mounts.MountsProvider({
             showNetwork: settings.get_boolean('show-mounts-network'),
             onlyMounted: settings.get_boolean('show-mounts-only-mounted'),
@@ -209,6 +217,13 @@ export default class PillDockExtension extends Extension.Extension {
         for (const item of this._appIcons.values())
             this._destroyAppIcon(item);
         this._appIcons.clear();
+
+        if (this._overviewShowingId) {
+            Main.overview.disconnect(this._overviewShowingId);
+            this._overviewShowingId = 0;
+        }
+        this._restoreOverviewDash();
+        this._overviewDash = null;
 
         TrayHost.clear();
         TrayHost.setContainer(null);
@@ -351,6 +366,22 @@ export default class PillDockExtension extends Extension.Extension {
             return;
         this._showAppsBtn.visible = this._settings.get_boolean('show-apps-button');
         this._updateSeparators();
+    }
+
+    // PillDock 接管概览 dash：默认隐藏 GNOME 内置概览 Dock，避免与悬浮 Dock 重复；
+    // 悬浮 Dock 位于 overviewGroup 之上，进入概览时由它充当唯一的 Dock。
+    _syncOverviewDash() {
+        if (!this._overviewDash || !this._settings)
+            return;
+        if (this._settings.get_boolean('hide-overview-dash'))
+            this._overviewDash.hide();
+        else
+            this._overviewDash.visible = this._overviewDashWasVisible;
+    }
+
+    _restoreOverviewDash() {
+        if (this._overviewDash)
+            this._overviewDash.visible = this._overviewDashWasVisible;
     }
 
     // 空分区隐藏其透明框架与相邻分隔线；非空分区按统一 ITEM_SIZE 框架对齐

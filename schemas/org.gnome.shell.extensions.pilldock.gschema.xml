@@ -70,5 +70,10 @@
       <summary>Show applications button</summary>
       <description>Show the Show Applications button at the end of the Dock</description>
     </key>
+    <key name="hide-overview-dash" type="b">
+      <default>true</default>
+      <summary>Hide the built-in overview dash</summary>
+      <description>Let PillDock take over the overview dash so only one Dock is shown</description>
+    </key>
   </schema>
 </schemalist>
