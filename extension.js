@@ -1,51 +1,31 @@
-// -*- mode: js; js-indent-level: 4; indent-tabs-mode: nil -*-
+// 稳定 loader：按时间戳动态 import pilldock.js，绕过 GNOME 45+ ES module URI 缓存，
+// 使 dev-hotload.sh 在改代码后也能真正热重载。
+import * as Extension from 'resource:///org/gnome/shell/extensions/extension.js';
 
-import St from 'gi://St';
-import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
-
-export default class PillDockExtension extends Extension {
-    enable() {
-        // 空白占位 actor：用于验证悬浮置顶效果
-        this._actor = new St.Bin({
-            reactive: true,
-            width: 240,
-            height: 44,
-            style: 'background-color: rgba(255, 255, 255, 0.55);' +
-                   'border: 1px solid rgba(0, 0, 0, 0.15);' +
-                   'border-radius: 22px;',
-        });
-
-        // 关键：addChrome() 把 actor 放进 Main.uiGroup，
-        // 层级位于 global.window_group 之上、global.top_window_group 之下。
-        // 不传 affectsStruts / trackFullscreen：
-        //   - 不申请 Mutter strut → 窗口工作区不缩小，窗口可铺满全屏，dock 浮在其上
-        //   - 不绑定全屏自动隐藏 → 由我们自己决定可见性
-        Main.layoutManager.addChrome(this._actor);
-
-        this._updatePosition();
-        this._monitorsChangedId = Main.layoutManager.connect(
-            'monitors-changed', () => this._updatePosition());
+export default class PillDockLoader extends Extension.Extension {
+    constructor(metadata) {
+        super(metadata);
+        this._impl = null;
+        this._generation = 0;
     }
 
-    _updatePosition() {
-        const monitor = Main.layoutManager.primaryMonitor;
-        if (!monitor)
+    async enable() {
+        const generation = ++this._generation;
+        const uri = `${this.dir.get_uri()}/pilldock.js?v=${Date.now()}`;
+        const module = await import(uri);
+        if (generation !== this._generation)
             return;
-        const x = monitor.x + Math.floor((monitor.width - this._actor.width) / 2);
-        const y = monitor.y + 12;
-        this._actor.set_position(x, y);
+
+        this._impl = new module.default(this.metadata);
+        await this._impl.enable();
     }
 
-    disable() {
-        if (this._monitorsChangedId) {
-            Main.layoutManager.disconnect(this._monitorsChangedId);
-            this._monitorsChangedId = 0;
-        }
-        if (this._actor) {
-            Main.layoutManager.removeChrome(this._actor);
-            this._actor.destroy();
-            this._actor = null;
+    async disable() {
+        this._generation++;
+        if (this._impl) {
+            const impl = this._impl;
+            this._impl = null;
+            await impl.disable();
         }
     }
 }

@@ -1,7 +1,8 @@
 {
   "uuid": "pilldock@local",
   "name": "PillDock",
-  "description": "Dock + top floating pill clock/widgets (skeleton)",
+  "description": "Dock (running apps + tray) and top floating pill clock/widgets",
   "shell-version": ["50"],
+  "settings-schema": "org.gnome.shell.extensions.pilldock",
   "version": 1
 }
