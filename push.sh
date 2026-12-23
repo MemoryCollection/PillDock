@@ -6,20 +6,16 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 
-if [ -z "$(git status --porcelain)" ]; then
-  echo "工作区干净，无需推送。"
-  exit 0
+if [ -n "$(git status --porcelain)" ]; then
+  if [ "$#" -gt 0 ]; then
+    MSG="$*"
+  else
+    FILES=$(git status --porcelain | awk '{print $NF}' | paste -sd ', ' -)
+    MSG="chore: update ${FILES:-files}"
+  fi
+  git add -A
+  git commit -m "$MSG"
 fi
-
-if [ "$#" -gt 0 ]; then
-  MSG="$*"
-else
-  FILES=$(git status --porcelain | awk '{print $NF}' | paste -sd ', ' -)
-  MSG="chore: update ${FILES:-files}"
-fi
-
-git add -A
-git commit -m "$MSG"
 
 BRANCH=$(git rev-parse --abbrev-ref HEAD)
 if git rev-parse --verify --quiet "@{u}" >/dev/null; then
