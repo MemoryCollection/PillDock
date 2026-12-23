@@ -75,6 +75,16 @@ export default class PillDockPreferences extends ExtensionPreferences {
             {label: '极简合并', value: 'minimal'},
         ]);
         appearance.add(pillStyleRow);
+
+        const pillModeRow = new Adw.ComboRow({
+            title: '胶囊模式',
+            subtitle: '吸顶模式将胶囊贴紧屏幕上沿，两侧为弧形尖角底板',
+        });
+        bindCombo(settings, 'pill-dock-mode', pillModeRow, [
+            {label: '悬浮', value: 'floating'},
+            {label: '吸顶', value: 'docked'},
+        ]);
+        appearance.add(pillModeRow);
         page.add(appearance);
 
         // ===== 顶部胶囊 =====
@@ -151,6 +161,19 @@ export default class PillDockPreferences extends ExtensionPreferences {
         addSwitch(dockGroup, settings, 'legacy-tray-enabled',
             '启用旧版托盘图标', '兼容 XEmbed 遗留托盘应用；尺寸与运行区图标一致');
         page.add(dockGroup);
+
+        // ===== 置顶与守护 =====
+        const layerGroup = new Adw.PreferencesGroup({
+            title: '置顶与守护',
+            description: '复刻 dash-to-dock 的 Always on top 守护链，防止全屏或铺满窗口盖住 Dock 与胶囊',
+        });
+        addSwitch(layerGroup, settings, 'always-on-top',
+            '始终悬浮置顶', '监控窗口重叠并禁止全屏窗口绕过合成，使 Dock 与胶囊浮在应用之上');
+        const hideFsRow = addSwitch(layerGroup, settings, 'hide-in-fullscreen',
+            '全屏时隐藏', '与 dash-to-dock 的 Always on top 一致；关闭时全屏也保持悬浮显示');
+        settings.bind('always-on-top', hideFsRow, 'sensitive',
+            Gio.SettingsBindFlags.DEFAULT);
+        page.add(layerGroup);
 
         // ===== 关于 =====
         const about = new Adw.PreferencesGroup({title: '关于'});

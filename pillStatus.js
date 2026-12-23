@@ -214,7 +214,7 @@ export class PillStatusIndicators {
         });
         const label = new St.Label({
             y_align: Clutter.ActorAlign.CENTER,
-            style: 'font-size: 11px; font-weight: 500;',
+            style: 'font-size: 11px; font-weight: 700;',
         });
         box.add_child(icon);
         box.add_child(label);

@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PillDock 吸顶模式 · 边缘样式候选</title>
+<style>
+  :root {
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans CJK SC", "PingFang SC", sans-serif;
+    --page-bg: #f3f5f9; --page-fg: #1d2028; --card: #ffffff; --line: #e2e5ee;
+    --muted: #6a7180; --accent: #3b6fe0; --accent-soft: #e8eefc;
+    --wall-a: #3d4963; --wall-b: #333d53; --wall-c: #263045;
+    --pill: #040507; --pill-fg: #f2f3f7; --pill-sub: rgba(242,243,247,.62);
+    --win: rgba(255,255,255,.06); --win-line: rgba(255,255,255,.10);
+    --sel-shadow: 0 0 0 2px var(--accent), 0 10px 30px rgba(59,111,224,.14);
+  }
+  html[data-theme="light"] {
+    --wall-a: #ccd9ef; --wall-b: #bbcae4; --wall-c: #e3ebf7;
+    --pill: #fbfcfe; --pill-fg: #1e222c; --pill-sub: rgba(30,34,44,.58);
+    --win: rgba(30,40,70,.05); --win-line: rgba(30,40,70,.10);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page-bg); color: var(--page-fg); font-family: var(--font); -webkit-font-smoothing: antialiased; }
+  .wrap { max-width: 1260px; margin: 0 auto; padding: 28px 24px 80px; }
+  h1 { font-size: 21px; margin: 0 0 6px; letter-spacing: .2px; }
+  .sub { font-size: 13px; color: var(--muted); line-height: 1.7; }
+  header { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; justify-content: space-between; margin-bottom: 22px; }
+  .ctrls { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .seg { display: inline-flex; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 2px; }
+  .seg button { border: 0; background: transparent; color: var(--page-fg); font-family: inherit; font-size: 12.5px; padding: 7px 13px; border-radius: 7px; cursor: pointer; opacity: .72; transition: .15s; }
+  .seg button:hover { opacity: 1; }
+  .seg button.on { background: var(--page-fg); color: var(--page-bg); opacity: 1; font-weight: 600; }
+
+  .refbar { display: flex; gap: 18px; align-items: center; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px 18px; margin-bottom: 22px; }
+  .refthumb { width: 62px; height: 128px; border-radius: 8px; overflow: hidden; flex: none; border: 1px solid var(--line); }
+  .refthumb svg { width: 100%; height: 100%; display: block; }
+  .reftext h2 { font-size: 14px; margin: 0 0 6px; }
+  .reftext p { font-size: 12.5px; color: var(--muted); margin: 0; line-height: 1.75; }
+  .tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 9px; }
+  .tag { font-size: 11.5px; padding: 3px 9px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+
+  .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; cursor: pointer; transition: box-shadow .18s, border-color .18s, transform .18s; }
+  .card:hover { transform: translateY(-2px); border-color: #c8d1e4; }
+  .card.sel { box-shadow: var(--sel-shadow); border-color: transparent; }
+  .stage { background: linear-gradient(160deg, var(--wall-a), var(--wall-b) 55%, var(--wall-c)); aspect-ratio: 1200 / 300; position: relative; overflow: hidden; }
+  .stage svg { width: 100%; height: 100%; display: block; }
+  .body { padding: 14px 17px 16px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .name { font-size: 14.5px; font-weight: 650; }
+  .badge { font-size: 11px; font-weight: 700; color: var(--accent); background: var(--accent-soft); padding: 3px 9px; border-radius: 999px; }
+  .desc { font-size: 12.5px; color: var(--muted); line-height: 1.7; margin: 7px 0 0; }
+  .meta { font-size: 11.5px; color: var(--muted); margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--line); display: flex; gap: 14px; flex-wrap: wrap; }
+  .meta b { color: var(--page-fg); font-weight: 600; }
+
+  .bar { margin-top: 22px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 14px; justify-content: space-between; }
+  .bar .chosen { font-size: 14px; }
+  .bar .chosen b { color: var(--accent); }
+  .bar .hint { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+  .note { font-size: 12px; color: var(--muted); line-height: 1.8; }
+  .note code { background: var(--accent-soft); color: var(--accent); padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>胶囊吸顶模式 · 左右边缘样式候选</h1>
+      <div class="sub">在设置里新增「胶囊模式」切换（悬浮 / 吸顶）。下面 4 套方案演示吸顶后胶囊与屏幕左右边缘的衔接造型，点击卡片选中后告诉我方案编号即可。</div>
+    </div>
+    <div class="ctrls">
+      <div class="seg" id="themeSel">
+        <button data-v="dark" class="on">暗色桌面</button>
+        <button data-v="light">亮色桌面</button>
+      </div>
+      <div class="seg" id="sideSel">
+        <button data-v="right" class="on">单侧：靠右</button>
+        <button data-v="left">单侧：靠左</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="refbar">
+    <div class="refthumb">
+      <svg viewBox="0 0 130 270" preserveAspectRatio="xMidYMid slice">
+        <rect width="130" height="270" fill="#333d53"/>
+        <path d="M 26 73 L 130 73 L 130 240 L 114 240 Q 53 240 53 180 L 53 110 Z" fill="#000"/>
+      </svg>
+    </div>
+    <div class="reftext">
+      <h2>你给的参考图 · 造型拆解</h2>
+      <p>贴住屏幕边缘的深色异形：顶边与屏幕顶齐平，朝内一端向上挑出一枚<b>尖角</b>，随后一段<b>斜切内收</b> → <b>竖直段</b> → <b>大圆角</b>收底，整体像从屏幕边缘自然生长出来，而非独立悬浮的圆角矩形。</p>
+      <div class="tags"><span class="tag">尖角</span><span class="tag">斜切</span><span class="tag">竖直段</span><span class="tag">大圆角</span><span class="tag">贴顶 + 贴边</span></div>
+    </div>
+  </div>
+
+  <div class="grid" id="grid"></div>
+
+  <div class="bar">
+    <div>
+      <div class="chosen" id="chosen">当前选中：<b>A · 单侧原图复刻</b></div>
+      <div class="hint" id="hint">回复「用 A」或「A + 改成…」，我就按这个方案加设置切换并实现。</div>
+    </div>
+    <div class="note">
+      实现要点：用 <code>Clutter.Canvas</code> + Cairo 自绘轮廓（GNOME St 的 <code>border-radius</code> 做不出尖角+斜切+大圆角组合），<br>
+      新增 <code>pill-dock-mode</code>（floating / docked）与 <code>pill-dock-edge</code>（left / right / both）设置键。
+    </div>
+  </div>
+</div>
+
+<script>
+const W = 1200, H = 300;
+// 端头几何（参照原图 130x270 比例放大到顶栏尺度）
+const G = {
+  barH: 54,        // 中间横条厚度
+  wingH: 132,      // 端头翼总高
+  tip: 112,        // 尖角距边缘距离（朝内伸出）
+  vert: 74,        // 竖直段距边缘距离
+  cutY: 30,        // 斜切结束高度（≈总高 23%，对齐参考图）
+  r: 46,           // 大圆角半径（≈总高 35%）
+  flat: 22,        // 底部水平段
+};
+
+const content = (cx, dark) => `
+  <g font-family="-apple-system, 'Noto Sans CJK SC', sans-serif" fill="${dark ? '#f2f3f7' : '#1e222c'}">
+    <text x="${cx - 145}" y="36" font-size="15" font-weight="600">☀ 6°</text>
+    <text x="${cx - 78}" y="36" font-size="16" font-weight="700" letter-spacing=".5">16:16</text>
+    <text x="${cx - 8}" y="35" font-size="13.5" opacity=".78">12月23日 周三</text>
+    <text x="${cx + 108}" y="35" font-size="13.5" opacity=".82">中</text>
+    <text x="${cx + 132}" y="35" font-size="13.5" opacity=".65">▾</text>
+  </g>`;
+
+// 单侧停靠的完整胶囊：内端为参考图端头（尖角→斜切→竖直→大圆角），身体延伸至屏幕边缘
+function dockedCapsule(side) {
+  const h = 96, tip = 380, vert = 34, cut = 22, r = 36;
+  if (side === 'right') {
+    const x0 = W - tip, xv = x0 + vert, yr = h - r;
+    return { d: `M ${x0} 0 L ${W} 0 L ${W} ${h} L ${xv + r} ${h} Q ${xv} ${h} ${xv} ${yr} L ${xv} ${cut} Z`, cx: x0 + tip / 2 };
+  }
+  const x0 = tip, xv = x0 - vert, yr = h - r;
+  return { d: `M ${x0} 0 L 0 0 L 0 ${h} L ${xv - r} ${h} Q ${xv} ${h} ${xv} ${yr} L ${xv} ${cut} Z`, cx: x0 - tip / 2 };
+}
+
+// 右端头（贴右边缘，尖角朝内左）—— 1:1 复刻参考轮廓比例
+function wingRight(soft) {
+  const {wingH, tip, vert, cutY, r, flat} = G;
+  const x0 = W - tip, xv = W - vert, xf = W - flat, yr = wingH - r;
+  return soft
+    ? `M ${x0} 0 L ${W} 0 L ${W} ${wingH} L ${xf} ${wingH} C ${xv + 8} ${wingH}, ${xv} ${yr + 20}, ${xv} ${cutY + 14} C ${xv} ${cutY - 12}, ${x0 + 20} 8, ${x0} 0 Z`
+    : `M ${x0} 0 L ${W} 0 L ${W} ${wingH} L ${xf} ${wingH} Q ${xv} ${wingH} ${xv} ${yr} L ${xv} ${cutY} Z`;
+}
+function wingLeft(soft) {
+  const {wingH, tip, vert, cutY, r, flat} = G;
+  const x0 = tip, xv = vert, xf = flat, yr = wingH - r;
+  return soft
+    ? `M ${x0} 0 L 0 0 L 0 ${wingH} L ${xf} ${wingH} C ${xv - 8} ${wingH}, ${xv} ${yr + 20}, ${xv} ${cutY + 14} C ${xv} ${cutY - 12}, ${x0 - 20} 8, ${x0} 0 Z`
+    : `M ${x0} 0 L 0 0 L 0 ${wingH} L ${xf} ${wingH} Q ${xv} ${wingH} ${xv} ${yr} L ${xv} ${cutY} Z`;
+}
+
+function windowMock() {
+  return `<rect x="150" y="0" width="900" height="300" rx="0 0 14 14" fill="var(--win)" stroke="var(--win-line)" stroke-width="1"/>
+    <rect x="150" y="0" width="900" height="26" fill="var(--win)"/>
+    <circle cx="170" cy="13" r="4" fill="#ff5f57"/><circle cx="184" cy="13" r="4" fill="#febc2e"/><circle cx="198" cy="13" r="4" fill="#28c840"/>
+    <text x="222" y="17" font-size="11" fill="${'rgba(160,170,190,.75)'}" font-family="sans-serif">最大化窗口 · 顶栏不占工作区</text>`;
+}
+
+function scene(kind, side, theme) {
+  const dark = theme === 'dark';
+  const fill = 'var(--pill)';
+  const shadow = `filter="url(#sh)"`;
+  let shapes = '';
+
+  if (kind === 'A') {
+    // 单侧原图复刻：内端为参考图端头，身体延伸至屏幕边缘
+    const cap = dockedCapsule(side);
+    shapes = `<path d="${cap.d}" fill="${fill}" ${shadow}/>` + content(cap.cx, dark);
+  } else if (kind === 'B') {
+    // 双侧尖角翼 + 中间独立贴顶胶囊
+    shapes = `<path d="${wingLeft(false)}" fill="${fill}" ${shadow}/>
+      <path d="${wingRight(false)}" fill="${fill}" ${shadow}/>
+      <rect x="410" y="6" width="380" height="48" rx="24" fill="${fill}" ${shadow}/>` + content(W / 2, dark);
+  } else if (kind === 'C') {
+    // 一体化融合顶栏：中间薄横条 + 两端大圆角厚翼
+    const {wingH, wingH: wh, vert: v, r, flat: f, barH: bh} = G;
+    const yr = wh - r;
+    shapes = `<path d="M 0 0 L ${W} 0 L ${W} ${wh} L ${W - f} ${wh} Q ${W - v} ${wh} ${W - v} ${yr}
+        L ${W - v} ${bh} L ${v} ${bh} L ${v} ${yr} Q ${f} ${wh} ${f} ${wh} L 0 ${wh} Z"
+        fill="${fill}" ${shadow}/>` + content(W / 2, dark);
+  } else if (kind === 'D') {
+    // 对照：简版吸顶药丸（不延伸边缘）
+    shapes = `<rect x="410" y="0" width="380" height="52" rx="0 0 26 26" fill="${fill}" ${shadow}/>` + content(W / 2, dark + 6);
+  }
+
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid slice">
+    <defs><filter id="sh" x="-10%" y="-20%" width="120%" height="160%">
+      <feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#000" flood-opacity="${dark ? .42 : .16}"/>
+    </filter></defs>
+    ${windowMock()}
+    ${shapes}
+  </svg>`;
+}
+
+const PLANS = [
+  { id:'A', name:'单侧原图复刻', badge:'最忠实',
+    desc:'顶边贴顶、单侧贴边，朝内端完全按参考图的「尖角 → 斜切 → 竖直 → 大圆角」收尾，时钟与状态直接排布在异形块内。可用上方按钮切左/右。',
+    meta:['贴边：单侧', '尖角：有', '顶栏融合：高'] },
+  { id:'B', name:'双侧尖角翼 + 独立胶囊', badge:'最灵动',
+    desc:'左右两枚参考图尖角翼贴住屏幕边缘，中间是一颗独立的居中贴顶小胶囊。保留「胶囊」的独立感，又让边缘有延伸。',
+    meta:['贴边：双侧', '尖角：有', '胶囊独立：是'] },
+  { id:'C', name:'一体化融合顶栏', badge:'最完整',
+    desc:'左右端头向下加厚并带大圆角，中间一条贴顶横带贯穿整屏，时钟居中。尖角被横带填平，观感更稳重、像与系统顶栏合为一体。',
+    meta:['贴边：双侧', '尖角：无（柔化）', '顶栏融合：最高'] },
+  { id:'D', name:'简版吸顶药丸（对照）', badge:'最轻量',
+    desc:'仅把现有悬浮胶囊上移贴顶，底边保留大圆角，不延伸到屏幕左右边缘。作为「不做边缘异形」的对照，方便判断是否值得加造型。',
+    meta:['贴边：无', '尖角：无', '改动：最小'] },
+];
+
+let theme = 'dark', side = 'right', selected = 'A';
+const grid = document.getElementById('grid');
+
+function render() {
+  grid.innerHTML = PLANS.map(p => `
+    <div class="card ${p.id === selected ? 'sel' : ''}" data-id="${p.id}">
+      <div class="stage">${scene(p.id, side, theme)}</div>
+      <div class="body">
+        <div class="row"><span class="name">${p.id} · ${p.name}</span><span class="badge">${p.badge}</span></div>
+        <p class="desc">${p.desc}</p>
+        <div class="meta">${p.meta.map(m => `<span>${m}</span>`).join('')}</div>
+      </div>
+    </div>`).join('');
+  grid.querySelectorAll('.card').forEach(c => c.addEventListener('click', () => {
+    selected = c.dataset.id;
+    const p = PLANS.find(x => x.id === selected);
+    document.getElementById('chosen').innerHTML = `当前选中：<b>${p.id} · ${p.name}</b>`;
+    document.getElementById('hint').textContent = `回复「用 ${p.id}」或「${p.id} + 改成…」，我就按这个方案加设置切换并实现。`;
+    render();
+  }));
+}
+function seg(sel, cb) {
+  document.querySelectorAll(sel + ' button').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll(sel + ' button').forEach(x => x.classList.remove('on'));
+    b.classList.add('on'); cb(b.dataset.v);
+  }));
+}
+seg('#themeSel', v => { theme = v; render(); });
+seg('#sideSel', v => { side = v; render(); });
+render();
+</script>
+</body>
+</html>

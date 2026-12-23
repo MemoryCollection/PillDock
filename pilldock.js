@@ -3,6 +3,7 @@
 // 运行区交互参考 ubuntu/dash-to-dock（GPLv2+，见其 LICENSE）。
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
+import GObject from 'gi://GObject';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
@@ -14,8 +15,10 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
 import * as Mounts from './mounts.js';
+import {Intellihide, IntellihideMode} from './intellihide.js';
 import {PillStatusIndicators} from './pillStatus.js';
 import * as Interfaces from './tray/interfaces.js';
+import {gtype} from './tray/gtype.js';
 import {SettingsManager} from './tray/settingsManager.js';
 import * as StatusNotifierWatcher from './tray/statusNotifierWatcher.js';
 import * as TrayHost from './tray/trayHost.js';
@@ -30,6 +33,11 @@ const ITEM_SIZE = 40;
 const TRAY_ICON_SIZE = 20;
 const DOCK_HEIGHT = 56;
 const PILL_HEIGHT = 44;
+// 吸顶模式底板几何（在定版轮廓基础上压低高度，弧线与圆角等比收敛）
+const DOCKED_PILL_HEIGHT = 36;
+const DOCKED_TIP = 10;    // 顶边向左右挑出的尖角
+const DOCKED_CUT = 10;    // 弧线内收到竖直段的高度
+const DOCKED_RADIUS = 15; // 底部大圆角
 const MAGNIFY_MAX_SCALE = 1.35;
 const MAGNIFY_RADIUS = 140;
 const MAGNIFY_DURATION = 140;
@@ -61,14 +69,14 @@ const STYLE_PRESETS = {
         gapDock: '6px', gapPill: '4px',
         sepPad: '0px',
         dark: {
-            bg: 'rgba(28, 28, 32, 0.82)',
+            bg: 'rgba(28, 28, 32, 0.72)',
             border: '1px solid rgba(255, 255, 255, 0.14)',
             hi: 'rgba(255, 255, 255, 0.10)',
             shadow: '0 8px 30px rgba(0, 0, 0, 0.42)',
             fg: '#f2f2f2', sep: 'rgba(255, 255, 255, 0.18)',
         },
         light: {
-            bg: 'rgba(246, 246, 248, 0.88)',
+            bg: 'rgba(246, 246, 248, 0.76)',
             border: '1px solid rgba(0, 0, 0, 0.10)',
             hi: 'rgba(255, 255, 255, 0.70)',
             shadow: '0 8px 28px rgba(30, 36, 60, 0.16)',
@@ -152,6 +160,66 @@ function buildSurfaceStyle(preset, c, radius, pad, gap, fg) {
         ${fg ? `color: ${fg};` : ''}
     `;
 }
+
+// 吸顶模式底板：清空 CSS 圆角背景，改由 St.DrawingArea 自绘异形轮廓
+function buildDockedPillStyle(pad, gap, fg) {
+    return `
+        background-color: transparent;
+        border: 0px solid transparent;
+        border-radius: 0px;
+        box-shadow: none;
+        padding: ${pad};
+        spacing: ${gap};
+        ${fg ? `color: ${fg};` : ''}
+    `;
+}
+
+// 解析 rgba(r, g, b, a) / rgb(...) 为 0..1 的浮点分量，供 Cairo 自绘使用
+function parseCssRgba(css, fallback = [0, 0, 0, 1]) {
+    const m = String(css).match(
+        /rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/);
+    if (!m)
+        return fallback;
+    return [
+        Number(m[1]) / 255, Number(m[2]) / 255, Number(m[3]) / 255,
+        m[4] === undefined ? 1 : Number(m[4]),
+    ];
+}
+
+// 吸顶胶囊底板轮廓：顶边挑出尖角 → 二次贝塞尔弧线内收 → 竖直段 → 底部大圆角
+function traceDockedPill(cr, width, height, tip, cut, r) {
+    const left = tip, right = width - tip;
+    const yr = height - r;
+    cr.moveTo(0, 0);
+    cr.lineTo(width, 0);
+    // 右上 Q(right, 0) (right, cut) 展开为三次贝塞尔
+    cr.curveTo(width - (2 * tip) / 3, 0, right, cut / 3, right, cut);
+    cr.lineTo(right, yr);
+    cr.arc(right - r, yr, r, 0, Math.PI / 2);
+    cr.lineTo(left + r, height);
+    cr.arc(left + r, yr, r, Math.PI / 2, Math.PI);
+    cr.lineTo(left, cut);
+    // 左上 Q(left, 0) (0, 0)
+    cr.curveTo(left, cut / 3, (2 * tip) / 3, 0, 0, 0);
+    cr.closePath();
+}
+
+// 吸顶异形底板：GNOME 50 已移除 Clutter.Canvas，改用 St.DrawingArea
+// 覆写 vfunc_repaint() 并用 Cairo 自绘轮廓；作为 _pill 下方的独立背景层。
+const PillDockedBackdrop = GObject.registerClass({
+    GTypeName: gtype('PillDockedBackdrop'),
+}, class PillDockedBackdrop extends St.DrawingArea {
+    _init(owner) {
+        super._init({reactive: false, can_focus: false});
+        this._owner = owner;
+    }
+
+    vfunc_repaint() {
+        const cr = this.get_context();
+        const [width, height] = this.get_surface_size();
+        this._owner?._drawPillBackdrop(cr, width, height);
+    }
+});
 
 // 构造期的默认样式，enable() 后由 _applyStyle() 按设置覆盖
 const DOCK_STYLE = buildSurfaceStyle(
@@ -257,6 +325,7 @@ export default class PillDockExtension extends Extension.Extension {
             settings.connect('changed::dock-style', () => this._applyStyle()),
             settings.connect('changed::color-scheme', () => this._applyStyle()),
             settings.connect('changed::pill-style', () => this._applyStyle()),
+            settings.connect('changed::pill-dock-mode', () => this._applyStyle()),
             settings.connect('changed::pill-show-values', () => this._pillStatus?.sync()),
             settings.connect('changed::dock-show-labels',
                 () => this._syncLabelBubbles()),
@@ -266,6 +335,13 @@ export default class PillDockExtension extends Extension.Extension {
             settings.connect('changed::pill-smart-mode', () => this._pillStatus?.sync()),
             settings.connect('changed::pill-wifi-threshold', () => this._pillStatus?.sync()),
             settings.connect('changed::dock-dedup-tray', () => this._refreshApps()),
+            settings.connect('changed::always-on-top', () => {
+                this._syncAlwaysOnTopVisibility();
+                this._trackChrome();
+                this._scheduleUnredirectUpdate();
+            }),
+            settings.connect('changed::hide-in-fullscreen',
+                () => this._syncAlwaysOnTopVisibility()),
         ];
         // 托盘图标出现/消失/拿到 PID 时，重算运行区去重
         TrayHost.setOnChange?.(() => this._refreshApps());
@@ -368,6 +444,12 @@ export default class PillDockExtension extends Extension.Extension {
                     this._trackUnredirectWindow(metaWindow.get_compositor_private());
                     this._scheduleUnredirectUpdate();
                 })],
+            // dash-to-dock intellihide 同样监听 restacked / monitors-changed：
+            // 窗口层级重排或显示器插拔时重算铺满/全屏判定
+            [global.display, global.display.connect('restacked',
+                () => this._scheduleUnredirectUpdate())],
+            [Main.layoutManager, Main.layoutManager.connect('monitors-changed',
+                () => this._scheduleUnredirectUpdate())],
             [global.workspace_manager, global.workspace_manager.connect(
                 'active-workspace-changed', () => this._scheduleUnredirectUpdate())],
             [this._dock, this._dock.connect('notify::visible',
@@ -378,6 +460,27 @@ export default class PillDockExtension extends Extension.Extension {
         for (const wa of global.get_window_actors())
             this._trackUnredirectWindow(wa);
         this._updateUnredirect();
+
+        // 完整复刻 dash-to-dock 的 Always on top 守护链（intellihide.js）：
+        // 目标框取胶囊与 Dock 的并集，窗口重叠状态变化时联动 unredirect 抑制与显隐。
+        this._staticBox = new Clutter.ActorBox();
+        this._staticBoxGeometry = null;
+        this._hiddenByAlwaysOnTop = false;
+        this._intellihide = new Intellihide(
+            Main.layoutManager.primaryIndex,
+            () => IntellihideMode.ALWAYS_ON_TOP);
+        this._intellihideSignalIds = [
+            [this._intellihide, this._intellihide.connect('status-changed',
+                () => {
+                    this._scheduleUnredirectUpdate();
+                    this._syncAlwaysOnTopVisibility();
+                })],
+            [this._dock, this._dock.connect('notify::allocation',
+                () => this._updateStaticBox())],
+            [this._pill, this._pill.connect('notify::allocation',
+                () => this._updateStaticBox())],
+        ];
+        this._syncAlwaysOnTopVisibility();
 
         Util.tryCleanupOldIndicators();
         this._maybeEnableTray();
@@ -467,6 +570,83 @@ export default class PillDockExtension extends Extension.Extension {
         this._unredirectInhibited = inhibit;
     }
 
+    // 复刻 dash-to-dock docking.js: _updateStaticBox：
+    // 目标框是 Dock 与胶囊完全展开时的矩形并集，不受滑动/显隐动画影响。
+    _updateStaticBox() {
+        if (!this._staticBox || !this._dock || !this._pill)
+            return;
+        const rects = [];
+        for (const actor of [this._dock, this._pill]) {
+            const [x, y] = actor.get_position();
+            const [w, h] = actor.get_size();
+            if (w > 0 && h > 0)
+                rects.push({x1: x, y1: y, x2: x + w, y2: y + h});
+        }
+        if (rects.length === 0)
+            return;
+        const x1 = Math.min(...rects.map(r => r.x1));
+        const y1 = Math.min(...rects.map(r => r.y1));
+        const x2 = Math.max(...rects.map(r => r.x2));
+        const y2 = Math.max(...rects.map(r => r.y2));
+        const geometry = this._staticBoxGeometry;
+        if (geometry &&
+            geometry.x1 === x1 && geometry.y1 === y1 &&
+            geometry.x2 === x2 && geometry.y2 === y2)
+            return;
+        this._staticBoxGeometry = {x1, y1, x2, y2};
+        this._staticBox.init_rect(x1, y1, x2 - x1, y2 - y1);
+        this._intellihide?.updateTargetBox(this._staticBox);
+    }
+
+    // dash-to-dock IntellihideMode.ALWAYS_ON_TOP 语义：
+    // 除全屏窗口外，任何窗口重叠都不触发隐藏；全屏时是否隐藏由设置决定。
+    _syncAlwaysOnTopVisibility() {
+        if (!this._settings || !this._intellihide)
+            return;
+        const enabled = this._settings.get_boolean('always-on-top');
+        if (enabled && !this._intellihideEnabled) {
+            this._intellihideEnabled = true;
+            this._updateStaticBox();
+            this._intellihide.enable();
+        } else if (!enabled && this._intellihideEnabled) {
+            this._intellihideEnabled = false;
+            this._intellihide.disable();
+        }
+
+        const hide = enabled &&
+            this._settings.get_boolean('hide-in-fullscreen') &&
+            this._intellihide.getOverlapStatus();
+        if (hide && !this._hiddenByAlwaysOnTop) {
+            this._hiddenByAlwaysOnTop = true;
+            this._dock.hide();
+            this._pill.hide();
+        } else if (!hide && this._hiddenByAlwaysOnTop) {
+            this._hiddenByAlwaysOnTop = false;
+            this._dock.show();
+            if (this._takeoverEnabled)
+                this._pill.show();
+        }
+    }
+
+    // 复刻 dash-to-dock docking.js: _trackDock 的 removeChrome + addChrome：
+    // 保证胶囊与 Dock 位于 chrome 层级最上方，气泡始终浮在 Dock 之上。
+    _trackChrome() {
+        const lm = Main.layoutManager;
+        for (const actor of [this._pill, this._dock]) {
+            if (!actor)
+                continue;
+            if (actor.get_parent())
+                lm.removeChrome(actor);
+            lm.addChrome(actor);
+        }
+        const parent = this._dock?.get_parent();
+        if (parent && this._labelBubble) {
+            if (this._labelBubble.get_parent() === parent)
+                parent.remove_child(this._labelBubble);
+            parent.add_child(this._labelBubble);
+        }
+    }
+
     disable() {
         this._isEnabled = false;
         TrayIconsManager.TrayIconsManager.destroy();
@@ -535,6 +715,17 @@ export default class PillDockExtension extends Extension.Extension {
             global.compositor.enable_unredirect?.();
             this._unredirectInhibited = false;
         }
+        if (this._intellihideSignalIds) {
+            for (const [obj, id] of this._intellihideSignalIds)
+                obj.disconnect(id);
+            this._intellihideSignalIds = [];
+        }
+        this._intellihide?.destroy();
+        this._intellihide = null;
+        this._intellihideEnabled = false;
+        this._staticBox = null;
+        this._staticBoxGeometry = null;
+        this._hiddenByAlwaysOnTop = false;
         this._cancelDrag();
         this._menuManager = null;
         for (const item of this._appIcons.values())
@@ -566,6 +757,9 @@ export default class PillDockExtension extends Extension.Extension {
             yAlign: Clutter.ActorAlign.CENTER,
         });
         this._pill.set_style(PILL_STYLE);
+        // 吸顶模式自绘异形底板：顶边挑尖角、弧线内收、底部大圆角
+        this._pillBackdrop = new PillDockedBackdrop(this);
+        this._pillBackdrop.hide();
 
         // 胶囊内分组：系统状态 / 扩展指示器（天气等）/ 时钟 / 输入法。
         // 组间由细分隔线隔开，空分组自动隐藏并连带收起相邻分隔线，
@@ -683,14 +877,18 @@ export default class PillDockExtension extends Extension.Extension {
         this._launcherFrame = createFrame(this._showAppsBtn);
         this._updateSeparators();
 
+        // 底板先于胶囊加入，保证始终位于胶囊文字下方（reactive: false 不参与输入）
+        Main.layoutManager.addChrome(this._pillBackdrop);
         Main.layoutManager.addChrome(this._pill);
         Main.layoutManager.addChrome(this._dock);
         // 气泡作为 Dock 的同级节点，浮在 Dock 上方
         this._dock.get_parent()?.add_child(this._labelBubble);
         this._dock.connect('notify::visible', () => this._hideLabelBubble());
-        // 胶囊宽度随指示器增减变化时保持水平居中
-        this._pillWidthId = this._pill.connect('notify::width',
-            () => this._updatePositions());
+        // 胶囊宽度随指示器增减变化时保持水平居中，并重绘吸顶底板
+        this._pillWidthId = this._pill.connect('notify::width', () => {
+            this._syncPillBackdrop();
+            this._updatePositions();
+        });
 
         this._monitorsChangedId = Main.layoutManager.connect(
             'monitors-changed', () => this._updatePositions());
@@ -710,12 +908,23 @@ export default class PillDockExtension extends Extension.Extension {
         const dark = scheme === 'dark' || (scheme === 'auto' && systemDark);
         const c = dark ? preset.dark : preset.light;
 
+        const docked = this._settings.get_string('pill-dock-mode') === 'docked';
+        this._dockedMode = docked;
+        this._pillColors = c;
         this._dock.height = preset.dockHeight;
-        this._pill.height = layout.height;
+        this._pill.height = docked ? DOCKED_PILL_HEIGHT : layout.height;
         this._dock.set_style(buildSurfaceStyle(preset, c,
             preset.radiusDock, preset.padDock, preset.gapDock));
-        this._pill.set_style(buildSurfaceStyle(preset, c,
-            layout.radius, layout.pad, layout.gap, c.fg));
+        if (docked) {
+            this._pill.set_style(buildDockedPillStyle(
+                layout.pad, layout.gap, c.fg));
+            this._pillBackdrop.show();
+            this._syncPillBackdrop();
+        } else {
+            this._pillBackdrop.hide();
+            this._pill.set_style(buildSurfaceStyle(preset, c,
+                layout.radius, layout.pad, layout.gap, c.fg));
+        }
         this._sysMenuFg = c.fg;
         this._pillFg = c.fg;
         this._sysMenuHover = dark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(0, 0, 0, 0.10)';
@@ -730,10 +939,98 @@ export default class PillDockExtension extends Extension.Extension {
         for (const sep of this._pillSeparators ?? [])
             sep.set_style(`background-color: ${c.sep};`);
 
-        // 时钟标签：日与时间使用同一字号，只统一字重与颜色，不做大小分级
-        this._styleClockLabel();
+        // 模式 / 配色切换后统一刷新胶囊内文字并重绘，避免样式残留
+        this._refreshPillText();
         this._updatePillSeparators();
         this._updatePositions();
+    }
+
+    // 吸顶模式：让底板与胶囊同位置、同尺寸，并触发 Cairo 重绘
+    _syncPillBackdrop() {
+        if (!this._pillBackdrop || !this._pill)
+            return;
+        // DrawingArea 的 get_surface_size()/context 已是逻辑坐标且自带 scale，
+        // 这里按胶囊逻辑尺寸设置即可，避免与 HiDPI 缩放重复相乘
+        this._pillBackdrop.set_size(
+            Math.max(1, Math.ceil(this._pill.width)),
+            Math.max(1, Math.ceil(this._pill.height)));
+        this._pillBackdrop.set_position(this._pill.x, this._pill.y);
+        this._pillBackdrop.queue_repaint();
+    }
+
+    // DrawingArea vfunc_repaint：width/height 为逻辑坐标，context 已应用 scale。
+    // 与 Dock 共用同一 c.bg 透明度；不在底板下方叠实心黑阴影（会透过半透明玻璃
+    // 在边缘形成灰黑边），仅保留与 Dock 一致的 1px 描边与顶部内高光。
+    _drawPillBackdrop(cr, width, height) {
+        const w = width, h = height;
+        const c = this._pillColors ?? STYLE_PRESETS.classic.dark;
+        const [r, g, b, a] = parseCssRgba(c.bg, [0, 0, 0, 1]);
+        // 底板本体
+        traceDockedPill(cr, w, h, DOCKED_TIP, DOCKED_CUT, DOCKED_RADIUS);
+        cr.setSourceRGBA(r, g, b, a);
+        cr.fill();
+        // 1px 轮廓描边，与 Dock 的 border 一致
+        if (c.border && c.border !== '0px solid transparent') {
+            const [br, bg, bb, ba] = parseCssRgba(
+                c.border.match(/rgba?\([^)]+\)/)?.[0] ?? '', [1, 1, 1, 0.14]);
+            cr.setSourceRGBA(br, bg, bb, ba);
+            cr.setLineWidth(1);
+            cr.save();
+            traceDockedPill(cr, w, h, DOCKED_TIP, DOCKED_CUT, DOCKED_RADIUS);
+            cr.clip();
+            traceDockedPill(cr, w - 1, h - 1, DOCKED_TIP, DOCKED_CUT, DOCKED_RADIUS);
+            cr.stroke();
+            cr.restore();
+        }
+        // 顶部 1px 内高光，与 Dock 的 inset 0 1px 0 c.hi 一致
+        if (c.hi) {
+            const [hr, hg, hb, ha] = parseCssRgba(c.hi, [1, 1, 1, 0.10]);
+            cr.setSourceRGBA(hr, hg, hb, ha);
+            cr.setLineWidth(1);
+            cr.moveTo(DOCKED_TIP, 0.5);
+            cr.lineTo(w - DOCKED_TIP, 0.5);
+            cr.stroke();
+        }
+    }
+
+    // 切换胶囊模式后刷新所有文字：重设时钟、统一字重/颜色并强制重绘
+    _refreshPillText() {
+        if (!this._pill)
+            return;
+        this._styleClockLabel();
+        this._applyPillFontWeight();
+        const walk = (actor) => {
+            if (actor instanceof St.Label)
+                actor.queue_redraw();
+            for (const child of actor.get_children?.() ?? [])
+                walk(child);
+        };
+        walk(this._pill);
+    }
+
+    // 胶囊内所有文字统一粗体（时钟、日期、输入法、状态数值、扩展指示器），
+    // 并同步内联颜色为当前配色，确保切换模式/配色后文字样式即时刷新
+    _applyPillFontWeight() {
+        if (!this._pill)
+            return;
+        const fg = this._pillFg;
+        const walk = (actor) => {
+            if (actor instanceof St.Label) {
+                let style = actor.get_style() ?? '';
+                const weight = 'font-weight: 700;';
+                style = /font-weight\s*:/.test(style)
+                    ? style.replace(/font-weight\s*:\s*[^;]+;?/, weight)
+                    : `${style} ${weight}`.trim();
+                if (fg)
+                    style = style.replace(/(^|;)\s*color\s*:\s*[^;]+/,
+                        `$1 color: ${fg}`);
+                actor.set_style(style);
+                actor.queue_redraw();
+            }
+            for (const child of actor.get_children?.() ?? [])
+                walk(child);
+        };
+        walk(this._pill);
     }
 
     // GNOME 原生时钟标签（dateMenu._clockDisplay）统一字号字重；
@@ -749,7 +1046,7 @@ export default class PillDockExtension extends Extension.Extension {
         try {
             label.set_style(`
                 font-size: ${layout.clockSize}px;
-                font-weight: 500;
+                font-weight: 700;
                 color: ${fg};
             `);
         } catch (e) {
@@ -799,7 +1096,9 @@ export default class PillDockExtension extends Extension.Extension {
 
         this._pill.set_position(
             monitor.x + Math.floor((monitor.width - this._pill.width) / 2),
-            monitor.y + 12);
+            monitor.y + (this._dockedMode ? 0 : 12));
+        if (this._dockedMode)
+            this._syncPillBackdrop();
 
         this._centerDock();
     }
@@ -1020,6 +1319,13 @@ export default class PillDockExtension extends Extension.Extension {
             void rec.origParent.visible;
             if (rec.destroyId)
                 rec.container.disconnect(rec.destroyId);
+            for (const {label, id} of rec.inputModeIds ?? []) {
+                try {
+                    label.disconnect(id);
+                } catch (e) {
+                    // label 已被 GNOME 销毁时忽略
+                }
+            }
             if (rec.group?.contains(rec.container))
                 rec.group.remove_child(rec.container);
             else if (this._pill?.contains(rec.container))
@@ -1122,10 +1428,11 @@ export default class PillDockExtension extends Extension.Extension {
                 this._updatePillSeparators();
             }
         });
-        this._adoptedIndicators.set(role, {
+        const rec = {
             container, origParent, origIndex, origYAlign, destroyId, indicator,
             group: this._pillGroupForRole(role),
-        });
+        };
+        this._adoptedIndicators.set(role, rec);
         origParent.remove_child(container);
         container.y_align = Clutter.ActorAlign.CENTER;
         // 顶栏指示器自带主题内边距，搬进胶囊后统一清零，
@@ -1140,6 +1447,50 @@ export default class PillDockExtension extends Extension.Extension {
         this._updatePillSeparators();
         if (role === 'dateMenu')
             this._styleClockLabel();
+        if (role === 'keyboard')
+            this._installInputModeLabel(indicator, rec);
+        this._applyPillFontWeight();
+    }
+
+    // GNOME 50 用 IBus InputMode 属性的 symbol 当键盘指示器文字：
+    // ibus-rime 中文态是方案首字（「雾」）、英文态是「A」，都不直观。
+    // 接管 _indicatorLabels 的 notify::text，按 InputMode 属性改写成「中 / 英」。
+    _installInputModeLabel(indicator, rec) {
+        const labels = indicator?._indicatorLabels;
+        if (!labels)
+            return;
+        const im = Main.panel.statusArea.keyboard?._inputSourceManager;
+        const rewrite = (label) => {
+            const text = label.get_text();
+            if (text === '中' || text === '英')
+                return;
+            let english = null;
+            const props = im?.currentSource?.properties;
+            if (props) {
+                for (let i = 0; i < 64; i++) {
+                    const p = props.get(i);
+                    if (!p)
+                        break;
+                    if (p.get_key() === 'InputMode') {
+                        const sym = p.get_symbol?.()?.get_text?.() ?? '';
+                        const lbl = p.get_label?.()?.get_text?.() ?? '';
+                        english = sym === 'A' || lbl === 'Abc';
+                        break;
+                    }
+                }
+            }
+            if (english === null)
+                english = text === 'A' || text === 'Abc';
+            label.set_text(english ? '英' : '中');
+        };
+        rec.inputModeIds = [];
+        for (const label of Object.values(labels)) {
+            rec.inputModeIds.push({
+                label,
+                id: label.connect('notify::text', () => rewrite(label)),
+            });
+            rewrite(label);
+        }
     }
 
     _restoreTopPanel() {
@@ -1897,7 +2248,7 @@ export default class PillDockExtension extends Extension.Extension {
             this._dockLeaveId = 0;
         }
 
-        for (const actor of [this._dock, this._pill]) {
+        for (const actor of [this._dock, this._pillBackdrop, this._pill]) {
             if (!actor)
                 continue;
             Main.layoutManager.removeChrome(actor);
@@ -1907,6 +2258,7 @@ export default class PillDockExtension extends Extension.Extension {
         this._labelBubble?.destroy();
         this._labelBubble = null;
         this._dock = null;
+        this._pillBackdrop = null;
         this._pill = null;
         this._sysMenuBtn = null;
         this._showAppsButton = null;

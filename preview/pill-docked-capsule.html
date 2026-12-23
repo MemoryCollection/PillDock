@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PillDock · 吸顶胶囊底板样式</title>
+<style>
+  :root {
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans CJK SC", "PingFang SC", sans-serif;
+    --page-bg: #f3f5f9; --page-fg: #1d2028; --card: #ffffff; --line: #e2e5ee;
+    --muted: #6a7180; --accent: #3b6fe0; --accent-soft: #e8eefc;
+    --pill: #050507;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page-bg); color: var(--page-fg); font-family: var(--font); -webkit-font-smoothing: antialiased; }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 26px 24px 70px; }
+  h1 { font-size: 20px; margin: 0 0 6px; letter-spacing: .2px; }
+  .sub { font-size: 13px; color: var(--muted); line-height: 1.7; }
+  header { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; justify-content: space-between; margin-bottom: 20px; }
+  .seg { display: inline-flex; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 2px; }
+  .seg button { border: 0; background: transparent; color: var(--page-fg); font-family: inherit; font-size: 12.5px; padding: 7px 13px; border-radius: 7px; cursor: pointer; opacity: .72; transition: .15s; }
+  .seg button:hover { opacity: 1; }
+  .seg button.on { background: var(--page-fg); color: #fff; opacity: 1; font-weight: 600; }
+
+  .refbar { display: flex; gap: 20px; align-items: center; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px 18px; margin-bottom: 20px; }
+  .refbox { width: 300px; height: 96px; flex: none; border-radius: 9px; overflow: hidden; border: 1px solid var(--line); background: #f5b494; }
+  .refbox svg { width: 100%; height: 100%; display: block; }
+  .reftext h2 { font-size: 14px; margin: 0 0 6px; }
+  .reftext p { font-size: 12.5px; color: var(--muted); margin: 0; line-height: 1.75; }
+  .tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 9px; }
+  .tag { font-size: 11.5px; padding: 3px 9px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+
+  .stage-card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; margin-bottom: 18px; }
+  .stage-head { padding: 13px 18px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); }
+  .stage-head .title { font-size: 14px; font-weight: 650; }
+  .stage-head .note { font-size: 12px; color: var(--muted); }
+  .stage { position: relative; overflow: hidden; aspect-ratio: 1200 / 300; }
+  .stage svg { width: 100%; height: 100%; display: block; }
+
+  .panel { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px 20px; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px 22px; }
+  .ctl label { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  .ctl label b { color: var(--page-fg); font-weight: 650; }
+  .ctl input[type=range] { width: 100%; accent-color: var(--accent); }
+  .foot { font-size: 12px; color: var(--muted); line-height: 1.85; margin-top: 16px; }
+  .foot code { background: var(--accent-soft); color: var(--accent); padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>吸顶模式 · 黑色底板样式</h1>
+      <div class="sub">只取参考图的黑色底板轮廓，不含内部图标与文字。左右两端为「尖角 → 斜切内收 → 竖直段 → 大圆角」，顶边平直贴住屏幕上沿。</div>
+    </div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap">
+      <div class="seg" id="modeSel">
+        <button data-v="docked" class="on">吸顶模式</button>
+        <button data-v="floating">当前悬浮</button>
+      </div>
+      <div class="seg" id="deskSel">
+        <button data-v="light" class="on">浅色桌面</button>
+        <button data-v="dark">暗色桌面</button>
+      </div>
+      <div class="seg" id="contentSel">
+        <button data-v="pure" class="on">只看底板</button>
+        <button data-v="with">含内容示意</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="refbar">
+    <div class="refbox">
+      <svg viewBox="0 0 300 96" preserveAspectRatio="xMidYMid meet">
+        <defs>
+          <path id="refShape" d="M 14 14 L 286 14 Q 274 14 274 26 L 274 36 Q 274 54 256 54 L 44 54 Q 26 54 26 36 L 26 26 Q 26 14 14 14 Z"/>
+          <clipPath id="refClip"><use href="#refShape"/></clipPath>
+        </defs>
+        <use href="#refShape" fill="#050507"/>
+        <g clip-path="url(#refClip)" font-family="-apple-system, 'Noto Sans CJK SC', sans-serif" fill="#f2f2f2" opacity=".85">
+          <text x="150" y="43" font-size="18" font-weight="700" text-anchor="middle">11:13</text>
+        </g>
+        <!-- 轮廓标注 -->
+        <g stroke="#3b6fe0" stroke-width="1.2" fill="none" opacity=".9">
+          <path d="M 26 26 Q 26 14 14 14"/>
+          <path d="M 274 26 Q 274 14 286 14"/>
+        </g>
+        <circle cx="14" cy="14" r="2.6" fill="#3b6fe0"/>
+        <circle cx="286" cy="14" r="2.6" fill="#3b6fe0"/>
+      </svg>
+    </div>
+    <div class="reftext">
+      <h2>参考底板 · 几何拆解</h2>
+      <p>顶边与屏幕上沿齐平且向左右各挑出尖角，尖角以<b>弧线</b>顺势内收进入竖直侧边，最后以大圆角收底；斜切不再是硬直线，整体更圆润、更贴近参考图的柔和过渡。左右对称镜像。</p>
+      <div class="tags"><span class="tag">顶边贴顶</span><span class="tag">左右尖角</span><span class="tag">弧线内收</span><span class="tag">竖直段</span><span class="tag">底部大圆角</span></div>
+    </div>
+  </div>
+
+  <div class="stage-card">
+    <div class="stage-head">
+      <span class="title" id="stageTitle">吸顶模式 · 居中胶囊</span>
+      <span class="note" id="stageNote">胶囊顶边与屏幕顶沿齐平，左右两端呈参考底板轮廓</span>
+    </div>
+    <div class="stage" id="stage"></div>
+  </div>
+
+  <div class="panel">
+    <div class="ctl"><label>胶囊宽度 <b id="vW">380</b></label><input id="rW" type="range" min="240" max="560" step="10" value="380"></div>
+    <div class="ctl"><label>胶囊高度 <b id="vH">44</b></label><input id="rH" type="range" min="34" max="64" step="2" value="44"></div>
+    <div class="ctl"><label>尖角外挑 <b id="vTip">12</b></label><input id="rTip" type="range" min="0" max="28" step="1" value="12"></div>
+    <div class="ctl"><label>弧线内收 <b id="vCut">12</b></label><input id="rCut" type="range" min="4" max="28" step="1" value="12"></div>
+    <div class="ctl"><label>底圆角 <b id="vR">18</b></label><input id="rR" type="range" min="6" max="34" step="1" value="18"></div>
+  </div>
+
+  <div class="foot">
+    实现要点：GNOME St 的 <code>border-radius</code> 只能做规则圆角，尖角 + 斜切 + 大圆角需要用 <code>Clutter.Canvas</code> + Cairo 自绘底板轮廓（或 <code>-webkit-clip-path</code> 等价的 Cairo path），再让胶囊内容叠加在底板之上。<br>
+    设置页新增「胶囊模式」切换（悬浮 / 吸顶），吸顶时把胶囊 <code>y</code> 归零并换用自绘底板；确认这个轮廓后我就接上去。
+  </div>
+</div>
+
+<script>
+const W = 1200, H = 300;
+const S = { w: 380, h: 44, tip: 12, cut: 12, r: 18 };
+let mode = 'docked', desk = 'light', withContent = false;
+
+function capsulePath(x, y, w, h, tip, cut, r) {
+  // 顶边挑出尖角后，以二次贝塞尔弧线柔顺内收到竖直边，底部以半径 r 收圆角
+  const left = x + tip, right = x + w - tip;
+  const yr = h - r;
+  return `M ${x} ${y} L ${x + w} ${y} Q ${right} ${y} ${right} ${y + cut} L ${right} ${y + yr} Q ${right} ${y + h} ${right - r} ${y + h} L ${left + r} ${y + h} Q ${left} ${y + h} ${left} ${y + yr} L ${left} ${y + cut} Q ${left} ${y} ${x} ${y} Z`;
+}
+
+function render() {
+  const dark = desk === 'dark';
+  const wallA = dark ? '#3d4963' : '#f6b89a';
+  const wallB = dark ? '#333d53' : '#f2a585';
+  const wallC = dark ? '#263045' : '#f8c4a8';
+  const winFill = dark ? 'rgba(255,255,255,.06)' : 'rgba(255,255,255,.14)';
+  const winLine = dark ? 'rgba(255,255,255,.10)' : 'rgba(120,60,30,.10)';
+  const fg = '#f2f3f7';
+  const fill = 'var(--pill)';
+
+  const cx = (W - S.w) / 2;
+  const cy = mode === 'docked' ? 0 : 14;
+  const path = capsulePath(cx, cy, S.w, S.h, S.tip, S.cut, S.r);
+
+  const content = withContent ? `
+    <g font-family="-apple-system, 'Noto Sans CJK SC', sans-serif" fill="${fg}">
+      <text x="${cx + S.w/2}" y="${cy + S.h/2 + 6}" font-size="17" font-weight="700" text-anchor="middle" letter-spacing=".6">11:13</text>
+    </g>` : '';
+
+  const guide = mode === 'docked'
+    ? `<line x1="0" y1="0.5" x2="${W}" y2="0.5" stroke="#3b6fe0" stroke-width="1" stroke-dasharray="4 4" opacity=".55"/>`
+    : '';
+
+  document.getElementById('stage').innerHTML = `
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid slice">
+      <defs>
+        <filter id="sh" x="-10%" y="-20%" width="120%" height="170%">
+          <feDropShadow dx="0" dy="6" stdDeviation="9" flood-color="#000" flood-opacity="${dark ? .45 : .22}"/>
+        </filter>
+      </defs>
+      <rect width="${W}" height="${H}" fill="url(#wg)"/>
+      <defs><linearGradient id="wg" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="${wallA}"/><stop offset=".55" stop-color="${wallB}"/><stop offset="1" stop-color="${wallC}"/>
+      </linearGradient></defs>
+      <!-- 最大化窗口示意 -->
+      <rect x="150" y="0" width="900" height="300" fill="${winFill}" stroke="${winLine}" stroke-width="1"/>
+      <rect x="150" y="0" width="900" height="26" fill="${winFill}"/>
+      <circle cx="170" cy="13" r="4" fill="#ff5f57"/><circle cx="184" cy="13" r="4" fill="#febc2e"/><circle cx="198" cy="13" r="4" fill="#28c840"/>
+      ${guide}
+      <path d="${path}" fill="${fill}" ${mode === 'floating' ? 'filter="url(#sh)"' : ''}/>
+      ${content}
+    </svg>`;
+
+  document.getElementById('stageTitle').textContent =
+    mode === 'docked' ? '吸顶模式 · 居中胶囊' : '当前悬浮 · 对照';
+  document.getElementById('stageNote').textContent =
+    mode === 'docked' ? '胶囊顶边与屏幕顶沿齐平，左右两端呈参考底板轮廓' : '距顶 14px 的规则圆角矩形，用来对比轮廓差异';
+}
+
+function seg(id, cb) {
+  document.querySelectorAll(id + ' button').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll(id + ' button').forEach(x => x.classList.remove('on'));
+    b.classList.add('on'); cb(b.dataset.v); render();
+  }));
+}
+seg('#modeSel', v => mode = v);
+seg('#deskSel', v => desk = v);
+seg('#contentSel', v => withContent = v === 'with');
+
+[['rW','w','vW'],['rH','h','vH'],['rTip','tip','vTip'],['rCut','cut','vCut'],['rR','r','vR']].forEach(([id,key,vid]) => {
+  document.getElementById(id).addEventListener('input', e => {
+    S[key] = Number(e.target.value);
+    document.getElementById(vid).textContent = S[key];
+    render();
+  });
+});
+render();
+</script>
+</body>
+</html>

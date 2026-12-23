@@ -100,6 +100,11 @@
       <summary>Pill internal layout</summary>
       <description>One of grouped (separators between groups), minimal (no separators)</description>
     </key>
+    <key name="pill-dock-mode" type="s">
+      <default>'floating'</default>
+      <summary>Pill dock mode</summary>
+      <description>One of floating (rounded pill floating below top edge) or docked (top-attached shaped capsule)</description>
+    </key>
     <key name="dock-show-labels" type="b">
       <default>false</default>
       <summary>Show name bubble on hover</summary>
@@ -140,6 +145,16 @@
       <default>false</default>
       <summary>Show numeric values next to pill status icons</summary>
       <description>Display the battery and Wi-Fi percentage next to their icons in the pill</description>
+    </key>
+    <key name="always-on-top" type="b">
+      <default>true</default>
+      <summary>Keep Dock and pill floating above application windows</summary>
+      <description>Replicate dash-to-dock Always on top: chrome layering, window overlap monitoring and unredirection inhibition so fullscreen/maximized windows never cover them</description>
+    </key>
+    <key name="hide-in-fullscreen" type="b">
+      <default>false</default>
+      <summary>Hide Dock and pill when a window is fullscreen</summary>
+      <description>Match dash-to-dock Always on top hiding behaviour; when disabled they stay floating above fullscreen windows</description>
     </key>
   </schema>
 </schemalist>
