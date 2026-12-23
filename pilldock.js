@@ -498,6 +498,22 @@ export default class PillDockExtension extends Extension.Extension {
         });
         this._pill.set_style(PILL_STYLE);
 
+        // 胶囊内自绘的系统菜单图标按钮：点击时把 GNOME 快速设置面板
+        // 定位到该按钮下方并打开，不直接搬运原生的 quickSettings 容器。
+        this._sysMenuBtn = new St.Button({
+            child: new St.Icon({
+                icon_name: 'preferences-system-symbolic',
+                icon_size: 18,
+            }),
+            y_align: Clutter.ActorAlign.CENTER,
+            track_hover: true,
+            reactive: true,
+            can_focus: true,
+            accessible_name: '系统菜单',
+        });
+        this._sysMenuBtn.connect('clicked', () => this._onSysMenuClicked());
+        this._sysMenuBtn.connect('notify::hover', () => this._refreshSysMenuBtnStyle());
+
         // 底部悬浮 Dock
         this._dock = new St.BoxLayout({
             reactive: true,
@@ -585,6 +601,9 @@ export default class PillDockExtension extends Extension.Extension {
             preset.radiusDock, preset.padDock, preset.gapDock));
         this._pill.set_style(buildSurfaceStyle(preset, c,
             preset.radiusPill, preset.padPill, preset.gapPill, c.fg));
+        this._sysMenuFg = c.fg;
+        this._sysMenuHover = dark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(0, 0, 0, 0.10)';
+        this._refreshSysMenuBtnStyle();
         for (const sep of this._separators)
             sep.set_style(`background-color: ${c.sep};`);
 
@@ -679,16 +698,63 @@ export default class PillDockExtension extends Extension.Extension {
             this._restoreTopPanel();
             return;
         }
-        const wasEnabled = this._takeoverEnabled;
         this._enableTopPanelTakeover();
-        // 接管已生效时切换「接管系统菜单」：动态采纳或归还 quickSettings
-        if (wasEnabled) {
-            const wantSysMenu = this._settings.get_boolean('takeover-system-menu');
-            if (wantSysMenu)
-                this._adoptIndicator('quickSettings', Main.panel.statusArea.quickSettings);
-            else
-                this._unadoptIndicator('quickSettings');
+        // 接管已生效时切换「接管系统菜单」：动态显隐自绘图标按钮
+        this._syncSysMenuButton();
+    }
+
+    // 按 takeover-system-menu 开关在胶囊内显示/隐藏自绘系统菜单图标
+    _syncSysMenuButton() {
+        if (!this._pill || !this._sysMenuBtn)
+            return;
+        const want = this._takeoverEnabled &&
+            this._settings?.get_boolean('takeover-system-menu');
+        if (want) {
+            if (!this._pill.contains(this._sysMenuBtn))
+                this._pill.add_child(this._sysMenuBtn);
+            this._refreshSysMenuBtnStyle();
+        } else {
+            if (this._pill.contains(this._sysMenuBtn))
+                this._pill.remove_child(this._sysMenuBtn);
+            // 关闭时若快速设置面板正由该图标展开，一并收起
+            const menu = this._quickSettingsMenu();
+            if (menu?.isOpen && menu.sourceActor === this._sysMenuBtn)
+                menu.close();
         }
+        this._updatePositions();
+    }
+
+    _refreshSysMenuBtnStyle() {
+        if (!this._sysMenuBtn)
+            return;
+        const hover = this._sysMenuBtn.hover
+            ? `background-color: ${this._sysMenuHover ?? 'rgba(255,255,255,0.14)'};`
+            : '';
+        this._sysMenuBtn.set_style(`
+            padding: 0 6px;
+            border-radius: 16px;
+            color: ${this._sysMenuFg ?? '#f2f2f2'};
+            ${hover}
+        `);
+    }
+
+    _quickSettingsMenu() {
+        return Main.panel.statusArea.quickSettings?.menu ?? null;
+    }
+
+    // 点击自绘图标：把快速设置菜单的锚点临时改到图标上，使面板从胶囊下方弹出
+    _onSysMenuClicked() {
+        const menu = this._quickSettingsMenu();
+        if (!menu)
+            return;
+        if (menu.sourceActor !== this._sysMenuBtn) {
+            this._origQuickSettingsSource = menu.sourceActor;
+            menu.sourceActor = this._sysMenuBtn;
+        }
+        if (menu.isOpen)
+            menu.close();
+        else
+            menu.open(true);
     }
 
     _unadoptIndicator(role) {
@@ -749,6 +815,7 @@ export default class PillDockExtension extends Extension.Extension {
         roles.sort((a, b) => this._pillRoleRank(a, wantSysMenu) - this._pillRoleRank(b, wantSysMenu));
         for (const role of roles)
             this._adoptIndicator(role, panel.statusArea[role], wantSysMenu);
+        this._syncSysMenuButton();
     }
 
     _pillRoleRank(role, wantSysMenu) {
@@ -766,8 +833,9 @@ export default class PillDockExtension extends Extension.Extension {
     _shouldAdoptRole(role, wantSysMenu) {
         if (role === 'activities')
             return false;
+        // 系统菜单改为胶囊内自绘图标按钮，不再搬运原生 quickSettings 容器
         if (role === 'quickSettings')
-            return wantSysMenu;
+            return false;
         // screenRecording / screenSharing / dwellClick / a11y 保持原位（隐藏帧不占空间），
         // 需要时它们仍能显示，但顶栏已隐藏，故放到胶囊里更稳妥
         return !!Main.panel.statusArea[role]?.container;
@@ -802,6 +870,19 @@ export default class PillDockExtension extends Extension.Extension {
         if (!this._takeoverEnabled)
             return;
         this._takeoverEnabled = false;
+        // 移除自绘系统菜单按钮，并归还快速设置菜单的锚点到原生按钮
+        if (this._sysMenuBtn && this._pill?.contains(this._sysMenuBtn))
+            this._pill.remove_child(this._sysMenuBtn);
+        const menu = this._quickSettingsMenu();
+        if (menu) {
+            if (menu.sourceActor === this._sysMenuBtn) {
+                if (menu.isOpen)
+                    menu.close();
+                if (this._origQuickSettingsSource)
+                    menu.sourceActor = this._origQuickSettingsSource;
+            }
+            this._origQuickSettingsSource = null;
+        }
         for (const role of [...this._adoptedIndicators.keys()])
             this._unadoptIndicator(role);
         if (this._origAddToStatusArea) {
@@ -1489,6 +1570,8 @@ export default class PillDockExtension extends Extension.Extension {
         }
         this._dock = null;
         this._pill = null;
+        this._sysMenuBtn = null;
+        this._origQuickSettingsSource = null;
         this._appsBox = null;
         this._mountsBox = null;
         this._trayBox = null;

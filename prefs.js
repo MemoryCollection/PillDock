@@ -76,7 +76,7 @@ export default class PillDockPreferences extends ExtensionPreferences {
             '接管顶栏', '并把顶栏从工作区占位中移除');
         const sysMenuRow = addSwitch(
             pillGroup, settings, 'takeover-system-menu',
-            '胶囊内显示系统菜单', '将快捷设置/系统菜单也移入胶囊');
+            '胶囊内显示系统菜单', '在胶囊内显示图标，点击打开快速设置');
         settings.bind('takeover-top-panel', sysMenuRow, 'sensitive',
             Gio.SettingsBindFlags.DEFAULT);
         page.add(pillGroup);
