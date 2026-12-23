@@ -207,7 +207,9 @@ export const BaseStatusIcon = GObject.registerClass({
     }
 
     _updateCompactMode() {
-        this._icon.set_style(AppIndicator.IconActor.DEFAULT_STYLE);
+        // GNOME 50 下 _icon 可能是纯 Clutter.Actor（无 set_style），需防御
+        if (this._icon && typeof this._icon.set_style === 'function')
+            this._icon.set_style(AppIndicator.IconActor.DEFAULT_STYLE);
         this.set_style(IndicatorBaseStatusIcon.DEFAULT_STYLE);
     }
 

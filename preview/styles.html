@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-style="classic" data-theme="auto" data-effective="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PillDock 样式预览</title>
+<style>
+  :root {
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans CJK SC", "PingFang SC", sans-serif;
+    --dock-h: 56px;
+    --pill-h: 44px;
+    --item: 40px;
+    --icon: 34px;
+    --mag: 1.35;
+    --mag-radius: 140px;
+
+    --radius-dock: 18px;
+    --radius-pill: 22px;
+    --pad-dock: 4px 8px;
+    --pad-pill: 0 10px;
+    --gap-dock: 6px;
+    --gap-pill: 4px;
+    --border-w: 1px;
+    --shadow: 0 8px 30px rgba(0,0,0,.45);
+    --hi: rgba(255,255,255,.06);
+  }
+  /* ===== 四套方案：几何与质感 ===== */
+  :root[data-style="classic"] {
+    --radius-dock: 18px; --radius-pill: 22px;
+    --pad-dock: 4px 8px; --pad-pill: 0 10px;
+    --gap-dock: 6px; --gap-pill: 4px;
+    --border-w: 1px;
+    --shadow: 0 8px 30px rgba(0,0,0,.42);
+    --bg-dark: rgba(28,28,32,.82);
+    --bg-light: rgba(246,246,248,.88);
+    --bd-dark: rgba(255,255,255,.14);
+    --bd-light: rgba(0,0,0,.10);
+    --fg-dark: #f2f2f2; --fg-light: #232326;
+    --sep-dark: rgba(255,255,255,.18); --sep-light: rgba(0,0,0,.14);
+    --hi: rgba(255,255,255,.10);
+  }
+  :root[data-style="pill"] {
+    --dock-h: 52px; --pill-h: 40px;
+    --radius-dock: 999px; --radius-pill: 999px;
+    --pad-dock: 4px 10px; --pad-pill: 0 14px;
+    --gap-dock: 4px; --gap-pill: 6px;
+    --border-w: 0px;
+    --shadow: 0 6px 26px rgba(0,0,0,.38);
+    --bg-dark: rgba(24,24,27,.90);
+    --bg-light: rgba(255,255,255,.92);
+    --bd-dark: transparent; --bd-light: transparent;
+    --fg-dark: #f4f4f5; --fg-light: #1f1f22;
+    --sep-dark: rgba(255,255,255,.16); --sep-light: rgba(0,0,0,.12);
+    --hi: rgba(255,255,255,.08);
+  }
+  :root[data-style="aurora"] {
+    --radius-dock: 22px; --radius-pill: 24px;
+    --pad-dock: 5px 10px; --pad-pill: 0 12px;
+    --gap-dock: 7px; --gap-pill: 5px;
+    --border-w: 1px;
+    --shadow: 0 10px 36px rgba(0,0,0,.48);
+    --bg-dark: linear-gradient(135deg, rgba(58,52,84,.86), rgba(30,34,48,.86));
+    --bg-light: linear-gradient(135deg, rgba(255,255,255,.92), rgba(236,240,252,.90));
+    --bd-dark: rgba(255,255,255,.20); --bd-light: rgba(255,255,255,.75);
+    --fg-dark: #f6f4ff; --fg-light: #262438;
+    --sep-dark: rgba(255,255,255,.22); --sep-light: rgba(60,60,90,.14);
+    --hi: rgba(255,255,255,.22);
+  }
+  :root[data-style="matte"] {
+    --radius-dock: 12px; --radius-pill: 14px;
+    --pad-dock: 4px 8px; --pad-pill: 0 10px;
+    --gap-dock: 5px; --gap-pill: 3px;
+    --border-w: 1px;
+    --shadow: 0 4px 18px rgba(0,0,0,.30);
+    --bg-dark: rgba(22,22,25,.98);
+    --bg-light: rgba(250,250,251,.98);
+    --bd-dark: rgba(255,255,255,.07); --bd-light: rgba(0,0,0,.07);
+    --fg-dark: #e8e8ea; --fg-light: #2a2a2d;
+    --sep-dark: rgba(255,255,255,.10); --sep-light: rgba(0,0,0,.09);
+    --hi: rgba(255,255,255,.05);
+  }
+
+  /* ===== 明暗解析 ===== */
+  :root[data-effective="dark"] {
+    --bg: var(--bg-dark); --bd: var(--bd-dark); --color: var(--fg-dark); --sepc: var(--sep-dark);
+    --page-bg: #141418; --page-fg: #e9e9ee; --page-card: #1e1e24; --page-line: #2e2e36;
+    --wall-a: #1b2436; --wall-b: #2d2140; --wall-c: #0e1118;
+    --win-bg: rgba(20,22,28,.92); --win-fg: #c9cbd4; --win-bar: #262932;
+  }
+  :root[data-effective="light"] {
+    --bg: var(--bg-light); --bd: var(--bd-light); --color: var(--fg-light); --sepc: var(--sep-light);
+    --page-bg: #f4f5f8; --page-fg: #1e2026; --page-card: #ffffff; --page-line: #e3e5ec;
+    --wall-a: #c9dcf0; --wall-b: #e4d5ec; --wall-c: #eef2f8;
+    --win-bg: rgba(255,255,255,.93); --win-fg: #3d414d; --win-bar: #eef0f5;
+    --shadow: 0 8px 28px rgba(30,36,60,.16);
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: var(--font); background: var(--page-bg); color: var(--page-fg);
+    transition: background .25s, color .25s;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 26px 24px 60px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
+  h1 { font-size: 20px; margin: 0 0 4px; letter-spacing: .3px; }
+  .sub { font-size: 12.5px; opacity: .6; }
+  .ctrls { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .seg { display: inline-flex; background: var(--page-card); border: 1px solid var(--page-line); border-radius: 10px; padding: 3px; gap: 2px; }
+  .seg button {
+    border: 0; background: transparent; color: var(--page-fg); font-family: inherit; font-size: 12.5px;
+    padding: 7px 12px; border-radius: 7px; cursor: pointer; opacity: .72; transition: .15s;
+  }
+  .seg button:hover { opacity: 1; }
+  .seg button.on { background: var(--page-fg); color: var(--page-bg); opacity: 1; font-weight: 600; }
+
+  .stage {
+    position: relative; height: 560px; border-radius: 18px; overflow: hidden;
+    border: 1px solid var(--page-line);
+    background:
+      radial-gradient(120% 90% at 18% 12%, var(--wall-a), transparent 60%),
+      radial-gradient(100% 90% at 85% 90%, var(--wall-b), transparent 62%),
+      linear-gradient(160deg, var(--wall-a), var(--wall-c));
+    transition: background .3s;
+  }
+  /* 模拟一个最大化窗口，验证悬浮覆盖 */
+  .window {
+    position: absolute; left: 15%; top: 0; right: 15%; bottom: 0;
+    background: var(--win-bg); border: 1px solid var(--bd); border-bottom: 0;
+    border-radius: 0 0 12px 12px; box-shadow: 0 10px 50px rgba(0,0,0,.25);
+    color: var(--win-fg); overflow: hidden;
+  }
+  .win-bar { height: 34px; background: var(--win-bar); display: flex; align-items: center; padding: 0 14px; gap: 7px; font-size: 12px; opacity: .9; }
+  .win-dot { width: 10px; height: 10px; border-radius: 50%; }
+  .win-body { padding: 24px 28px; font-size: 13px; line-height: 1.9; opacity: .8; }
+  .win-body h2 { margin: 0 0 10px; font-size: 18px; }
+  .win-body code { background: rgba(128,128,128,.16); padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+
+  /* 悬浮胶囊与 Dock */
+  .pill, .dock {
+    position: absolute; left: 50%; transform: translateX(-50%);
+    background: var(--bg); border: var(--border-w) solid var(--bd);
+    box-shadow: var(--shadow), inset 0 1px 0 var(--hi);
+    color: var(--color);
+    display: flex; align-items: center;
+    transition: background .25s, border-color .25s, box-shadow .25s, border-radius .25s;
+    z-index: 5;
+    user-select: none;
+  }
+  .pill {
+    top: 12px; height: var(--pill-h); border-radius: var(--radius-pill);
+    padding: var(--pad-pill); gap: var(--gap-pill); font-size: 13px; white-space: nowrap;
+  }
+  .dock {
+    bottom: 12px; height: var(--dock-h); border-radius: var(--radius-dock);
+    padding: var(--pad-dock); gap: var(--gap-dock); align-items: flex-end;
+  }
+  .pill .item { display: flex; align-items: center; gap: 5px; padding: 0 4px; height: 100%; }
+  .pill .clock { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .pill .date { opacity: .88; }
+  .pill .sep, .dock .sep { width: 1px; height: 22px; background: var(--sepc); flex: none; margin: 0 2px; }
+  .dock .sep { height: 28px; align-self: center; }
+  .pill .ind { opacity: .92; font-size: 12px; }
+
+  .slot {
+    position: relative; width: var(--item); height: var(--item); flex: none;
+    display: flex; align-items: center; justify-content: center;
+    transform-origin: 50% 100%;
+    transition: transform .14s cubic-bezier(.2,.8,.2,1);
+    will-change: transform;
+  }
+  .app {
+    width: var(--icon); height: var(--icon); border-radius: 9px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 17px; color: #fff; font-weight: 700;
+    box-shadow: 0 2px 6px rgba(0,0,0,.28);
+  }
+  .tray-ic { width: 26px; height: 26px; display: flex; align-items: center; justify-content: center; color: var(--color); opacity: .92; }
+  .tray-ic svg { width: 20px; height: 20px; fill: currentColor; }
+  .dots { position: absolute; bottom: -1px; left: 50%; transform: translateX(-50%); display: flex; gap: 2px; }
+  .dot { width: 3px; height: 3px; border-radius: 50%; background: var(--color); opacity: .55; }
+  .dot.on { opacity: .98; }
+
+  .note {
+    margin-top: 18px; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px;
+  }
+  .card { background: var(--page-card); border: 1px solid var(--page-line); border-radius: 12px; padding: 14px 16px; }
+  .card h3 { margin: 0 0 8px; font-size: 13.5px; }
+  .card p, .card li { font-size: 12.5px; line-height: 1.7; opacity: .78; margin: 0; }
+  .card ul { margin: 0; padding-left: 18px; }
+  .style-desc { margin-top: 10px; font-size: 12.5px; opacity: .72; min-height: 20px; }
+  pre {
+    margin: 10px 0 0; background: var(--page-bg); border: 1px solid var(--page-line);
+    border-radius: 8px; padding: 12px; font-size: 11.5px; line-height: 1.55; overflow-x: auto;
+    color: var(--page-fg);
+  }
+  .copy { float: right; font-size: 11.5px; padding: 4px 9px; border-radius: 6px; border: 1px solid var(--page-line); background: var(--page-bg); color: var(--page-fg); cursor: pointer; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>PillDock 样式预览</h1>
+      <div class="sub">把鼠标移到 Dock 上体验 macOS 式按距离放大 · 顶部胶囊与底部 Dock 共用同一套配色</div>
+    </div>
+    <div class="ctrls">
+      <div class="seg" id="styleSel">
+        <button data-v="classic" class="on">经典玻璃</button>
+        <button data-v="pill">药丸极简</button>
+        <button data-v="aurora">极光渐变</button>
+        <button data-v="matte">深邃哑光</button>
+      </div>
+      <div class="seg" id="themeSel">
+        <button data-v="auto" class="on">跟随系统</button>
+        <button data-v="dark">暗色</button>
+        <button data-v="light">亮色</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="stage">
+    <div class="window">
+      <div class="win-bar">
+        <span class="win-dot" style="background:#ff5f57"></span>
+        <span class="win-dot" style="background:#febc2e"></span>
+        <span class="win-dot" style="background:#28c840"></span>
+        <span style="margin-left:8px">最大化窗口示意</span>
+      </div>
+      <div class="win-body">
+        <h2>悬浮覆盖效果</h2>
+        <p>窗口最大化时铺满到 <code>y = 0</code>（顶栏不占工作区），Dock 与胶囊浮在窗口之上，不被挤压。</p>
+        <p>这套预览用于确认配色、圆角、边框、间距与明暗切换，定稿后把参数写回 <code>pilldock.js</code> 的 <code>DOCK_STYLE</code> / <code>PILL_STYLE</code>。</p>
+      </div>
+    </div>
+
+    <div class="pill" id="pill">
+      <div class="item"><span class="clock" id="clock">13:41</span></div>
+      <div class="item date" id="date">12月23日 周三</div>
+      <div class="sep"></div>
+      <div class="item ind">☀ 6°</div>
+      <div class="item ind">中</div>
+      <div class="item ind">▾</div>
+    </div>
+
+    <div class="dock" id="dock">
+      <div class="slot"><div class="app" style="background:linear-gradient(135deg,#5b9bff,#3b6fe0)">F</div><div class="dots"><i class="dot on"></i></div></div>
+      <div class="slot"><div class="app" style="background:linear-gradient(135deg,#3a3d45,#1d1f24)">&gt;_</div><div class="dots"><i class="dot"></i><i class="dot on"></i></div></div>
+      <div class="slot"><div class="app" style="background:linear-gradient(135deg,#ff8a5b,#e8503a)">W</div><div class="dots"><i class="dot on"></i><i class="dot on"></i><i class="dot on"></i></div></div>
+      <div class="sep"></div>
+      <div class="slot"><div class="app" style="background:linear-gradient(135deg,#4ec9a0,#2a9d78)">D</div></div>
+      <div class="sep"></div>
+      <div class="slot"><div class="tray-ic"><svg viewBox="0 0 24 24"><path d="M12 3C7.5 3 3.7 5.4 1.7 9l2.4 1.4C5.6 7.5 8.6 6 12 6s6.4 1.5 7.9 4.4L22.3 9C20.3 5.4 16.5 3 12 3zm0 5.5c-2.5 0-4.7 1.3-6 3.2l2.4 1.4c.7-1.1 2-1.8 3.6-1.8s2.9.7 3.6 1.8l2.4-1.4c-1.3-1.9-3.5-3.2-6-3.2zM12 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg></div></div>
+      <div class="slot"><div class="tray-ic"><svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.8-1-3.3-2.5-4v8c1.5-.7 2.5-2.2 2.5-4zM14 3.2v2.1c2.9.9 5 3.6 5 6.7s-2.1 5.8-5 6.7v2.1c4-1 7-4.6 7-8.8s-3-7.8-7-8.8z"/></svg></div></div>
+      <div class="slot"><div class="tray-ic"><svg viewBox="0 0 24 24"><path d="M4 7h14v2H4V7zm0 3h11v2H4v-2zm0 3h14v2H4v-2zm10-3h3v2h-3v-2zM7 17h10v2H7v-2z"/></svg></div></div>
+      <div class="sep"></div>
+      <div class="slot"><div class="tray-ic"><svg viewBox="0 0 24 24"><path d="M4 4h4v4H4V4zm6 0h4v4h-4V4zm6 0h4v4h-4V4zM4 10h4v4H4v-4zm6 0h4v4h-4v-4zm6 0h4v4h-4v-4zM4 16h4v4H4v-4zm6 0h4v4h-4v-4zm6 0h4v4h-4v-4z"/></svg></div></div>
+    </div>
+  </div>
+
+  <div class="style-desc" id="styleDesc"></div>
+
+  <div class="note">
+    <div class="card">
+      <h3>还原度说明</h3>
+      <ul>
+        <li>✅ 1:1 还原：配色、圆角、边框、内边距、间距、图标尺寸、明暗跟随、悬停放大</li>
+        <li>⚠️ 近似还原：GNOME Shell 的 St 组件<b>不支持</b> <code>backdrop-filter</code> 真毛玻璃，实际用半透明纯色/渐变近似</li>
+        <li>⚠️ 差异：字体渲染、真实 GIcon 图标、原生顶栏指示器组件</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>对应 GNOME 样式代码 <button class="copy" id="copyBtn">复制</button></h3>
+      <pre id="code"></pre>
+    </div>
+  </div>
+</div>
+
+<script>
+  const DESCS = {
+    classic: '当前风格精修：半透明深色玻璃、细高光边框，与 Ubuntu 桌面观感协调，最稳妥。',
+    pill: '全圆角药丸、无边框、更紧凑，视觉最轻盈，契合「PillDock」命名。',
+    aurora: '微妙斜向渐变 + 内高光，层次感最强，明暗两套都更有质感。',
+    matte: '近乎不透明的哑光实色、硬朗小圆角，低干扰、对比度清晰。',
+  };
+  const root = document.documentElement;
+  const mq = matchMedia('(prefers-color-scheme: dark)');
+  let curTheme = 'auto', curStyle = 'classic';
+
+  function eff() { return curTheme === 'auto' ? (mq.matches ? 'dark' : 'light') : curTheme; }
+  function apply() {
+    root.dataset.effective = eff();
+    renderCode();
+  }
+  function seg(sel, cb) {
+    document.querySelectorAll(sel + ' button').forEach(b =>
+      b.addEventListener('click', () => {
+        document.querySelectorAll(sel + ' button').forEach(x => x.classList.remove('on'));
+        b.classList.add('on');
+        cb(b.dataset.v);
+      }));
+  }
+  seg('#styleSel', v => { curStyle = v; root.dataset.style = v; document.getElementById('styleDesc').textContent = DESCS[v]; renderCode(); });
+  seg('#themeSel', v => { curTheme = v; apply(); });
+  mq.addEventListener('change', () => { if (curTheme === 'auto') apply(); });
+
+  function cssVal(name) { return getComputedStyle(root).getPropertyValue(name).trim(); }
+  function renderCode() {
+    const s = cssVal('--bg'), b = cssVal('--bd'), f = cssVal('--color');
+    const rd = cssVal('--radius-dock'), rp = cssVal('--radius-pill');
+    const pd = cssVal('--pad-dock'), pp = cssVal('--pad-pill');
+    const gd = cssVal('--gap-dock'), gp = cssVal('--gap-pill');
+    const bw = cssVal('--border-w'), sh = cssVal('--shadow'), sep = cssVal('--sepc');
+    document.getElementById('code').textContent =
+`/* ${curStyle} · ${eff()} —— 填入 pilldock.js */
+const DOCK_STYLE = \`
+    background: ${s};
+    border: ${bw} solid ${b};
+    border-radius: ${rd};
+    padding: ${pd};
+    spacing: ${gd};
+    box-shadow: ${sh};
+\`;
+const PILL_STYLE = \`
+    background: ${s};
+    border: ${bw} solid ${b};
+    border-radius: ${rp};
+    padding: ${pp};
+    spacing: ${gp};
+    color: ${f};
+    box-shadow: ${sh};
+\`;
+/* 分隔线：background-color: ${sep}; */`;
+  }
+  document.getElementById('copyBtn').addEventListener('click', e => {
+    navigator.clipboard.writeText(document.getElementById('code').textContent);
+    e.target.textContent = '已复制';
+    setTimeout(() => e.target.textContent = '复制', 1200);
+  });
+
+  // macOS 式按距离放大
+  const dock = document.getElementById('dock');
+  const slots = [...dock.querySelectorAll('.slot')];
+  const MAX = 1.35, R = 140;
+  function magnify(px) {
+    const dr = dock.getBoundingClientRect();
+    slots.forEach(sl => {
+      const r = sl.getBoundingClientRect();
+      const cx = r.left + r.width / 2 - dr.left;
+      const d = Math.abs(px - cx);
+      const t = Math.max(0, 1 - d / R);
+      sl.style.transform = `scale(${(1 + (MAX - 1) * t * t).toFixed(3)})`;
+    });
+  }
+  dock.addEventListener('mousemove', e => magnify(e.clientX - dock.getBoundingClientRect().left));
+  dock.addEventListener('mouseleave', () => slots.forEach(s => s.style.transform = 'scale(1)'));
+
+  function tick() {
+    const d = new Date();
+    document.getElementById('clock').textContent =
+      String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+    const wk = ['周日','周一','周二','周三','周四','周五','周六'][d.getDay()];
+    document.getElementById('date').textContent = `${d.getMonth()+1}月${d.getDate()}日 ${wk}`;
+  }
+  tick(); setInterval(tick, 15000);
+  document.getElementById('styleDesc').textContent = DESCS[curStyle];
+  apply();
+</script>
+</body>
+</html>

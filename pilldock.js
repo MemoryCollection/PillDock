@@ -2,7 +2,9 @@
 // 托盘引擎移植自 ubuntu/gnome-shell-extension-appindicator（GPLv2+，见 tray/LICENSE）。
 // 运行区交互参考 ubuntu/dash-to-dock（GPLv2+，见其 LICENSE）。
 import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 
@@ -31,22 +33,92 @@ const MAGNIFY_DURATION = 140;
 const MAX_INDICATOR_DOTS = 3;
 const DRAG_THRESHOLD = 8;
 
-const DOCK_STYLE = `
-    background-color: rgba(28, 28, 32, 0.82);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: 18px;
-    padding: 4px 8px;
-    spacing: 6px;
-`;
+// 内置样式表：每套含 dark / light 两套配色，几何参数共用。
+// dock-style 选 classic / pill / matte，color-scheme 选 auto / dark / light。
+const STYLE_PRESETS = {
+    classic: {
+        dockHeight: 56, pillHeight: 44,
+        radiusDock: '18px', radiusPill: '22px',
+        padDock: '4px 8px', padPill: '0 10px',
+        gapDock: '6px', gapPill: '4px',
+        dark: {
+            bg: 'rgba(28, 28, 32, 0.82)',
+            border: '1px solid rgba(255, 255, 255, 0.14)',
+            hi: 'rgba(255, 255, 255, 0.10)',
+            shadow: '0 8px 30px rgba(0, 0, 0, 0.42)',
+            fg: '#f2f2f2', sep: 'rgba(255, 255, 255, 0.18)',
+        },
+        light: {
+            bg: 'rgba(246, 246, 248, 0.88)',
+            border: '1px solid rgba(0, 0, 0, 0.10)',
+            hi: 'rgba(255, 255, 255, 0.70)',
+            shadow: '0 8px 28px rgba(30, 36, 60, 0.16)',
+            fg: '#232326', sep: 'rgba(0, 0, 0, 0.14)',
+        },
+    },
+    pill: {
+        dockHeight: 52, pillHeight: 40,
+        radiusDock: '999px', radiusPill: '999px',
+        padDock: '4px 10px', padPill: '0 14px',
+        gapDock: '4px', gapPill: '6px',
+        dark: {
+            bg: 'rgba(24, 24, 27, 0.90)',
+            border: '0px solid transparent',
+            hi: 'rgba(255, 255, 255, 0.08)',
+            shadow: '0 6px 26px rgba(0, 0, 0, 0.38)',
+            fg: '#f4f4f5', sep: 'rgba(255, 255, 255, 0.16)',
+        },
+        light: {
+            bg: 'rgba(255, 255, 255, 0.92)',
+            border: '0px solid transparent',
+            hi: 'rgba(255, 255, 255, 0.85)',
+            shadow: '0 6px 24px rgba(30, 36, 60, 0.14)',
+            fg: '#1f1f22', sep: 'rgba(0, 0, 0, 0.12)',
+        },
+    },
+    matte: {
+        dockHeight: 56, pillHeight: 44,
+        radiusDock: '12px', radiusPill: '14px',
+        padDock: '4px 8px', padPill: '0 10px',
+        gapDock: '5px', gapPill: '3px',
+        dark: {
+            bg: 'rgba(22, 22, 25, 0.98)',
+            border: '1px solid rgba(255, 255, 255, 0.07)',
+            hi: 'rgba(255, 255, 255, 0.05)',
+            shadow: '0 4px 18px rgba(0, 0, 0, 0.30)',
+            fg: '#e8e8ea', sep: 'rgba(255, 255, 255, 0.10)',
+        },
+        light: {
+            bg: 'rgba(250, 250, 251, 0.98)',
+            border: '1px solid rgba(0, 0, 0, 0.07)',
+            hi: 'rgba(255, 255, 255, 0.60)',
+            shadow: '0 4px 16px rgba(30, 36, 60, 0.10)',
+            fg: '#2a2a2d', sep: 'rgba(0, 0, 0, 0.09)',
+        },
+    },
+};
 
-const PILL_STYLE = `
-    background-color: rgba(28, 28, 32, 0.82);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: 22px;
-    padding: 0 10px;
-    spacing: 4px;
-    color: #f2f2f2;
-`;
+function buildSurfaceStyle(preset, c, radius, pad, gap, fg) {
+    return `
+        background-color: ${c.bg};
+        border: ${c.border};
+        border-radius: ${radius};
+        box-shadow: ${c.shadow}, inset 0 1px 0 ${c.hi};
+        padding: ${pad};
+        spacing: ${gap};
+        ${fg ? `color: ${fg};` : ''}
+    `;
+}
+
+// 构造期的默认样式，enable() 后由 _applyStyle() 按设置覆盖
+const DOCK_STYLE = buildSurfaceStyle(
+    STYLE_PRESETS.classic, STYLE_PRESETS.classic.dark,
+    STYLE_PRESETS.classic.radiusDock, STYLE_PRESETS.classic.padDock,
+    STYLE_PRESETS.classic.gapDock);
+const PILL_STYLE = buildSurfaceStyle(
+    STYLE_PRESETS.classic, STYLE_PRESETS.classic.dark,
+    STYLE_PRESETS.classic.radiusPill, STYLE_PRESETS.classic.padPill,
+    STYLE_PRESETS.classic.gapPill, STYLE_PRESETS.classic.dark.fg);
 
 // GNOME 顶栏内置角色：排序时放在扩展指示器之后
 const PANEL_INTERNAL_ROLES = new Set([
@@ -113,6 +185,16 @@ export default class PillDockExtension extends Extension.Extension {
         // getSettings() 每次返回新实例，必须持有单一实例，否则临时实例被 GC 后
         // changed 信号处理器失效（设置界面切换开关不会触发刷新）。
         const settings = this._settings = this.getSettings();
+        // 托盘与运行区统一配置：托盘图标尺寸/间距/效果锁定为与运行区一致，
+        // 不单独暴露，避免调整后出现两套规格或触发托盘图标重建崩溃。
+        if (settings.get_int('icon-size') !== ICON_SIZE)
+            settings.set_int('icon-size', ICON_SIZE);
+        if (settings.get_boolean('compact-mode-enabled'))
+            settings.set_boolean('compact-mode-enabled', false);
+        for (const key of ['icon-saturation', 'icon-brightness', 'icon-contrast']) {
+            if (settings.get_double(key) !== 0)
+                settings.set_double(key, 0);
+        }
         this._settingsChangedIds = [
             settings.connect('changed::show-mounts', () => this._syncMounts()),
             settings.connect('changed::show-mounts-only-mounted',
@@ -126,7 +208,19 @@ export default class PillDockExtension extends Extension.Extension {
                 () => this._syncTopPanel()),
             settings.connect('changed::takeover-system-menu',
                 () => this._syncTopPanel()),
+            settings.connect('changed::dock-style', () => this._applyStyle()),
+            settings.connect('changed::color-scheme', () => this._applyStyle()),
         ];
+        // auto 模式跟随 GNOME 系统明暗（org.gnome.desktop.interface color-scheme）
+        this._interfaceSettings = new Gio.Settings({
+            schema_id: 'org.gnome.desktop.interface',
+        });
+        this._systemSchemeId = this._interfaceSettings.connect(
+            'changed::color-scheme', () => {
+                if (this._settings?.get_string('color-scheme') === 'auto')
+                    this._applyStyle();
+            });
+        this._applyStyle();
         this._takeoverEnabled = false;
         this._adoptedIndicators = new Map();
         this._pillRoles = new Map();
@@ -186,9 +280,106 @@ export default class PillDockExtension extends Extension.Extension {
                 return GLib.SOURCE_CONTINUE;
             });
 
+        // 与 dash-to-dock 一致：全屏/铺满窗口时禁止 compositor bypass 直接渲染，
+        // 保证作为 chrome 的 Dock 与胶囊能合成在窗口之上（置顶的关键一环）。
+        // 除 in-fullscreen-changed/workareas-changed 外，还需像 intellihide 那样
+        // 监听每个窗口 actor 的 notify::allocation：窗口最大化/铺满/还原时
+        // 不会触发前两个信号，只有 allocation 变化才能让抑制状态及时同步。
+        this._unredirectInhibited = false;
+        this._unredirectWindowSignals = new Map();
+        this._unredirectSignalIds = [
+            [global.display, global.display.connect('in-fullscreen-changed',
+                () => this._updateUnredirect())],
+            [global.display, global.display.connect('workareas-changed',
+                () => this._updateUnredirect())],
+            [global.display, global.display.connect('window-created',
+                (display, metaWindow) => {
+                    this._trackUnredirectWindow(metaWindow.get_compositor_private());
+                    this._updateUnredirect();
+                })],
+            [global.workspace_manager, global.workspace_manager.connect(
+                'active-workspace-changed', () => this._updateUnredirect())],
+            [this._dock, this._dock.connect('notify::visible',
+                () => this._updateUnredirect())],
+            [this._pill, this._pill.connect('notify::visible',
+                () => this._updateUnredirect())],
+        ];
+        for (const wa of global.get_window_actors())
+            this._trackUnredirectWindow(wa);
+        this._updateUnredirect();
+
         Util.tryCleanupOldIndicators();
         this._maybeEnableTray();
         TrayIconsManager.TrayIconsManager.initialize();
+    }
+
+    // 移植自 dash-to-dock docking.js: inhibitsUnredirection / _hasWindowCoveringMonitor /
+    // _updateUnredirect。unredirect 由 compositor 引用计数，故只持有单一引用。
+    get _inhibitsUnredirection() {
+        if (!this._dock?.visible && !this._pill?.visible)
+            return false;
+        const monitor = Main.layoutManager.primaryMonitor;
+        if (!monitor)
+            return false;
+        return monitor.inFullscreen || this._hasWindowCoveringMonitor();
+    }
+
+    _hasWindowCoveringMonitor() {
+        const monitor = Main.layoutManager.primaryMonitor;
+        if (!monitor)
+            return false;
+        const workArea = Main.layoutManager.getWorkAreaForMonitor(monitor.index);
+        if (workArea.width !== monitor.width ||
+            workArea.height !== monitor.height)
+            return false;
+
+        const activeWorkspace = global.workspace_manager.get_active_workspace();
+        const topWindow = global.get_window_actors().findLast(actor => {
+            const metaWindow = actor.get_meta_window();
+            if (!metaWindow?.located_on_workspace(activeWorkspace) ||
+                !metaWindow.showing_on_its_workspace() ||
+                metaWindow.get_window_type() === Meta.WindowType.DESKTOP)
+                return false;
+            const rect = metaWindow.get_buffer_rect();
+            return rect.width > 0 && rect.height > 0 && workArea.overlap(rect);
+        })?.get_meta_window();
+
+        return !!topWindow && workArea.equal(topWindow.get_buffer_rect());
+    }
+
+    _trackUnredirectWindow(wa) {
+        if (!wa || this._unredirectWindowSignals?.has(wa))
+            return;
+        const ids = [
+            wa.connect('notify::allocation', () => this._updateUnredirect()),
+            wa.connect('destroy', () => this._untrackUnredirectWindow(wa)),
+        ];
+        this._unredirectWindowSignals.set(wa, ids);
+    }
+
+    _untrackUnredirectWindow(wa) {
+        const ids = this._unredirectWindowSignals?.get(wa);
+        if (!ids)
+            return;
+        for (const id of ids) {
+            if (wa.disconnect)
+                wa.disconnect(id);
+        }
+        this._unredirectWindowSignals.delete(wa);
+    }
+
+    _updateUnredirect() {
+        const inhibit = this._inhibitsUnredirection;
+        if (inhibit === this._unredirectInhibited)
+            return;
+        if (inhibit) {
+            Meta.disable_unredirect_for_display?.(global.display);
+            global.compositor.disable_unredirect?.();
+        } else {
+            Meta.enable_unredirect_for_display?.(global.display);
+            global.compositor.enable_unredirect?.();
+        }
+        this._unredirectInhibited = inhibit;
     }
 
     disable() {
@@ -213,6 +404,11 @@ export default class PillDockExtension extends Extension.Extension {
                 this._settings?.disconnect(id);
             this._settingsChangedIds = [];
         }
+        if (this._systemSchemeId) {
+            this._interfaceSettings?.disconnect(this._systemSchemeId);
+            this._systemSchemeId = 0;
+        }
+        this._interfaceSettings = null;
         this._settings = null;
         this._mountsProvider?.destroy();
         this._mountsProvider = null;
@@ -234,6 +430,21 @@ export default class PillDockExtension extends Extension.Extension {
         if (this._magnifyTimerId) {
             GLib.Source.remove(this._magnifyTimerId);
             this._magnifyTimerId = 0;
+        }
+        if (this._unredirectSignalIds) {
+            for (const [obj, id] of this._unredirectSignalIds)
+                obj.disconnect(id);
+            this._unredirectSignalIds = [];
+        }
+        if (this._unredirectWindowSignals) {
+            for (const wa of [...this._unredirectWindowSignals.keys()])
+                this._untrackUnredirectWindow(wa);
+            this._unredirectWindowSignals = null;
+        }
+        if (this._unredirectInhibited) {
+            Meta.enable_unredirect_for_display?.(global.display);
+            global.compositor.enable_unredirect?.();
+            this._unredirectInhibited = false;
         }
         this._cancelDrag();
         this._menuManager = null;
@@ -331,6 +542,29 @@ export default class PillDockExtension extends Extension.Extension {
 
         this._monitorsChangedId = Main.layoutManager.connect(
             'monitors-changed', () => this._updatePositions());
+        this._updatePositions();
+    }
+
+    _applyStyle() {
+        if (!this._settings || !this._dock || !this._pill)
+            return;
+        const styleName = this._settings.get_string('dock-style');
+        const preset = STYLE_PRESETS[styleName] ?? STYLE_PRESETS.classic;
+        const scheme = this._settings.get_string('color-scheme');
+        const systemDark =
+            this._interfaceSettings?.get_string('color-scheme') === 'prefer-dark';
+        const dark = scheme === 'dark' || (scheme === 'auto' && systemDark);
+        const c = dark ? preset.dark : preset.light;
+
+        this._dock.height = preset.dockHeight;
+        this._pill.height = preset.pillHeight;
+        this._dock.set_style(buildSurfaceStyle(preset, c,
+            preset.radiusDock, preset.padDock, preset.gapDock));
+        this._pill.set_style(buildSurfaceStyle(preset, c,
+            preset.radiusPill, preset.padPill, preset.gapPill, c.fg));
+        for (const sep of this._separators)
+            sep.set_style(`background-color: ${c.sep};`);
+
         this._updatePositions();
     }
 
@@ -442,6 +676,12 @@ export default class PillDockExtension extends Extension.Extension {
         // 扩展被 disable / Shell 重建顶栏时，指示器容器或原父级可能已被 C 侧销毁，
         // 此时访问其属性会先抛 "already disposed" 甚至导致 Shell 崩溃，需整体兜底。
         try {
+            // 探测容器与原父级是否仍存活；已 dispose 时读属性会抛异常，
+            // 避免对失效 GObject 调用 remove_child / insert_child_at_index
+            void rec.container.visible;
+            void rec.origParent.visible;
+            if (rec.destroyId)
+                rec.container.disconnect(rec.destroyId);
             if (this._pill?.contains(rec.container))
                 this._pill.remove_child(rec.container);
             rec.container.y_align = rec.origYAlign;
@@ -521,8 +761,14 @@ export default class PillDockExtension extends Extension.Extension {
             return;
         const origIndex = origParent.get_children().indexOf(container);
         const origYAlign = container.y_align;
+        // 指示器所属扩展重载/注销时会自行销毁 container，监听 destroy 及时移除记录，
+        // 避免 disable 恢复顶栏时再访问已 dispose 的容器。
+        const destroyId = container.connect('destroy', () => {
+            if (this._adoptedIndicators.get(role)?.container === container)
+                this._adoptedIndicators.delete(role);
+        });
         this._adoptedIndicators.set(role, {
-            container, origParent, origIndex, origYAlign,
+            container, origParent, origIndex, origYAlign, destroyId,
         });
         origParent.remove_child(container);
         container.y_align = Clutter.ActorAlign.CENTER;
@@ -541,18 +787,25 @@ export default class PillDockExtension extends Extension.Extension {
         }
         const lm = Main.layoutManager;
         const panelBox = lm.panelBox;
-        // 只在确实由本扩展 untrack 过、且 panelBox 仍是当前对象时恢复追踪；
-        // 避免 Shell 顶栏已被重建/销毁时对失效 actor 调用 _trackActor 触发 SEGV。
+        // 关键：_trackActor 内部会直接调用 C 侧 Clutter/Meta 方法，若 panelBox
+        // 已被 C 侧 dispose（顶栏重建/扩展卸载竞态），JS try/catch 拦不住 SEGV。
+        // 先读一个属性探测存活：GJS 对已 dispose 的 GObject 会抛 "already disposed"
+        // 异常，可安全捕获；只有确认存活且确实由本扩展 untrack 过才恢复追踪。
+        let panelBoxAlive = false;
+        try {
+            void panelBox.visible;
+            panelBoxAlive = true;
+        } catch (e) {
+            panelBoxAlive = false;
+        }
+        if (!panelBoxAlive)
+            return;
         if (this._panelBoxUntracked && lm.panelBox === panelBox &&
             lm._findActor(panelBox) === -1) {
             this._panelBoxUntracked = false;
-            try {
-                lm._trackActor(panelBox, {affectsStruts: true, trackFullscreen: true});
-            } catch (e) {
-                logError(e, 'PillDock: failed to re-track panelBox');
-            }
+            lm._trackActor(panelBox, {affectsStruts: true, trackFullscreen: true});
         }
-        if (panelBox && this._panelBoxWasVisible !== undefined)
+        if (this._panelBoxWasVisible !== undefined)
             panelBox.visible = this._panelBoxWasVisible;
     }
 
@@ -624,12 +877,16 @@ export default class PillDockExtension extends Extension.Extension {
     }
 
     _createMountIcon(entry) {
+        // GNOME 50 的 St.Icon 初始化器不接受 undefined 的 icon-name，
+        // 因此只设置实际存在的那一个属性。
         const icon = new St.Icon({
-            gicon: entry.gicon ?? undefined,
-            iconName: entry.gicon ? undefined : Mounts.FALLBACK_ICON,
             iconSize: ICON_SIZE,
             fallbackIconName: Mounts.FALLBACK_ICON,
         });
+        if (entry.gicon)
+            icon.gicon = entry.gicon;
+        else
+            icon.icon_name = Mounts.FALLBACK_ICON;
         icon.reactive = false;
         icon.xAlign = Clutter.ActorAlign.CENTER;
         icon.yAlign = Clutter.ActorAlign.CENTER;
@@ -823,17 +1080,23 @@ export default class PillDockExtension extends Extension.Extension {
 
     // 运行指示器：按窗口数与聚焦状态显示小圆点
     _updateIndicator(item) {
-        const windows = item.app.get_windows().filter(w => !w.is_skip_taskbar());
-        const focused = windows.some(w => w.has_focus());
-        const count = windows.length;
-        item.dots.forEach((dot, i) => {
-            if (i < count) {
-                dot.set_style(focused ? DOT_FOCUSED_STYLE : DOT_STYLE);
-                dot.show();
-            } else {
-                dot.hide();
-            }
-        });
+        // 热加载/禁用时容器与圆点可能已被 C 侧销毁，访问会抛 "already disposed"
+        // 甚至引发 Shell 崩溃，整体兜底忽略失效 item。
+        try {
+            const windows = item.app.get_windows().filter(w => !w.is_skip_taskbar());
+            const focused = windows.some(w => w.has_focus());
+            const count = windows.length;
+            item.dots.forEach((dot, i) => {
+                if (i < count) {
+                    dot.set_style(focused ? DOT_FOCUSED_STYLE : DOT_STYLE);
+                    dot.show();
+                } else {
+                    dot.hide();
+                }
+            });
+        } catch (e) {
+            logError(e, 'PillDock: failed to update indicator');
+        }
     }
 
     // ===== 拖动排序：左键按住拖动重排，固定项始终靠前 =====
