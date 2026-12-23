@@ -75,5 +75,15 @@
       <summary>Hide the built-in overview dash</summary>
       <description>Let PillDock take over the overview dash so only one Dock is shown</description>
     </key>
+    <key name="takeover-top-panel" type="b">
+      <default>true</default>
+      <summary>Take over the GNOME top panel with the pill</summary>
+      <description>Hide the top panel and host its clock, extension indicators and input method in the floating pill</description>
+    </key>
+    <key name="takeover-system-menu" type="b">
+      <default>false</default>
+      <summary>Host the system menu in the pill</summary>
+      <description>Also move the quick settings (system menu) indicator into the pill</description>
+    </key>
   </schema>
 </schemalist>

@@ -24,6 +24,7 @@ import {Logger} from './tray/logger.js';
 const ICON_SIZE = 34;
 const ITEM_SIZE = 40;
 const DOCK_HEIGHT = 56;
+const PILL_HEIGHT = 44;
 const MAGNIFY_MAX_SCALE = 1.35;
 const MAGNIFY_RADIUS = 140;
 const MAGNIFY_DURATION = 140;
@@ -42,7 +43,15 @@ const PILL_STYLE = `
     background-color: rgba(28, 28, 32, 0.82);
     border: 1px solid rgba(255, 255, 255, 0.14);
     border-radius: 22px;
+    padding: 0 10px;
+    spacing: 4px;
+    color: #f2f2f2;
 `;
+
+// GNOME 顶栏内置角色：排序时放在扩展指示器之后
+const PANEL_INTERNAL_ROLES = new Set([
+    'screenRecording', 'screenSharing', 'dwellClick', 'a11y',
+]);
 
 const DOT_STYLE = 'background-color: rgba(255, 255, 255, 0.55); border-radius: 3px;';
 const DOT_FOCUSED_STYLE = 'background-color: rgba(255, 255, 255, 0.95); border-radius: 3px;';
@@ -113,12 +122,22 @@ export default class PillDockExtension extends Extension.Extension {
                 () => this._syncShowAppsButton()),
             settings.connect('changed::hide-overview-dash',
                 () => this._syncOverviewDash()),
+            settings.connect('changed::takeover-top-panel',
+                () => this._syncTopPanel()),
+            settings.connect('changed::takeover-system-menu',
+                () => this._syncTopPanel()),
         ];
+        this._takeoverEnabled = false;
+        this._adoptedIndicators = new Map();
+        this._pillRoles = new Map();
         this._overviewDash = Main.overview._overview?.controls?.dash ?? null;
         this._overviewDashWasVisible = this._overviewDash?.visible ?? true;
-        // 概览显示时兜底隐藏内置 dash，防止 GNOME 概览动画把它重新显示出来
-        this._overviewShowingId = Main.overview.connect('showing',
-            () => this._syncOverviewDash());
+        // 概览显示时兜底：隐藏内置 dash 与可能被 GNOME 重新显示的顶栏
+        this._overviewShowingId = Main.overview.connect('showing', () => {
+            this._syncOverviewDash();
+            if (this._takeoverEnabled && Main.layoutManager.panelBox.visible)
+                Main.layoutManager.panelBox.hide();
+        });
         this._syncOverviewDash();
         this._mountsProvider = new Mounts.MountsProvider({
             showNetwork: settings.get_boolean('show-mounts-network'),
@@ -126,6 +145,7 @@ export default class PillDockExtension extends Extension.Extension {
             onChange: entries => this._refreshMounts(entries),
         });
         this._syncShowAppsButton();
+        this._syncTopPanel();
         this._refreshMounts(this._mountsProvider.getEntries());
         this._refreshApps();
 
@@ -153,6 +173,9 @@ export default class PillDockExtension extends Extension.Extension {
                 this._updateMagnification(coords);
                 this._updateDrag(coords);
                 this._updateSeparators();
+                // panelBox 被 GNOME 以 trackFullscreen 追踪，进概览/全屏切换会被重新显示
+                if (this._takeoverEnabled && Main.layoutManager.panelBox.visible)
+                    Main.layoutManager.panelBox.hide();
                 // Wayland 下 button-release-event 可能丢失，用左键掩码兜底松手
                 if (this._drag?.active) {
                     if (mask & Clutter.ModifierType.BUTTON1_MASK)
@@ -224,6 +247,7 @@ export default class PillDockExtension extends Extension.Extension {
         }
         this._restoreOverviewDash();
         this._overviewDash = null;
+        this._restoreTopPanel();
 
         TrayHost.clear();
         TrayHost.setContainer(null);
@@ -232,11 +256,11 @@ export default class PillDockExtension extends Extension.Extension {
     }
 
     _buildUI() {
-        // 顶部悬浮胶囊占位
-        this._pill = new St.Bin({
+        // 顶部悬浮胶囊：接管 GNOME 顶栏的时间日期、扩展指示器与输入法
+        this._pill = new St.BoxLayout({
             reactive: true,
-            width: 240,
-            height: 44,
+            height: PILL_HEIGHT,
+            yAlign: Clutter.ActorAlign.CENTER,
         });
         this._pill.set_style(PILL_STYLE);
 
@@ -301,6 +325,9 @@ export default class PillDockExtension extends Extension.Extension {
 
         Main.layoutManager.addChrome(this._pill);
         Main.layoutManager.addChrome(this._dock);
+        // 胶囊宽度随指示器增减变化时保持水平居中
+        this._pillWidthId = this._pill.connect('notify::width',
+            () => this._updatePositions());
 
         this._monitorsChangedId = Main.layoutManager.connect(
             'monitors-changed', () => this._updatePositions());
@@ -382,6 +409,151 @@ export default class PillDockExtension extends Extension.Extension {
     _restoreOverviewDash() {
         if (this._overviewDash)
             this._overviewDash.visible = this._overviewDashWasVisible;
+    }
+
+    // ===== 顶部胶囊接管 GNOME 顶栏指示器 =====
+    // 隐藏原生顶栏，把时间/日期（dateMenu）、扩展指示器（天气等）、输入法（keyboard）、
+    // 以及可选的系统菜单（quickSettings）搬到胶囊里；并 hook addToStatusArea 让后续
+    // 启用的扩展指示器也能自动进入胶囊。disable 时全部恢复原位。
+    _syncTopPanel() {
+        if (!this._settings || !this._pill)
+            return;
+        if (!this._settings.get_boolean('takeover-top-panel')) {
+            this._restoreTopPanel();
+            return;
+        }
+        const wasEnabled = this._takeoverEnabled;
+        this._enableTopPanelTakeover();
+        // 接管已生效时切换「接管系统菜单」：动态采纳或归还 quickSettings
+        if (wasEnabled) {
+            const wantSysMenu = this._settings.get_boolean('takeover-system-menu');
+            if (wantSysMenu)
+                this._adoptIndicator('quickSettings', Main.panel.statusArea.quickSettings);
+            else
+                this._unadoptIndicator('quickSettings');
+        }
+    }
+
+    _unadoptIndicator(role) {
+        const rec = this._adoptedIndicators.get(role);
+        if (!rec)
+            return;
+        this._adoptedIndicators.delete(role);
+        // 扩展被 disable / Shell 重建顶栏时，指示器容器或原父级可能已被 C 侧销毁，
+        // 此时访问其属性会先抛 "already disposed" 甚至导致 Shell 崩溃，需整体兜底。
+        try {
+            if (this._pill?.contains(rec.container))
+                this._pill.remove_child(rec.container);
+            rec.container.y_align = rec.origYAlign;
+            const idx = Math.min(rec.origIndex, rec.origParent.get_children().length);
+            rec.origParent.insert_child_at_index(rec.container, idx);
+        } catch (e) {
+            logError(e, `PillDock: failed to restore indicator ${role}`);
+        }
+    }
+
+    _enableTopPanelTakeover() {
+        if (this._takeoverEnabled || !this._pill)
+            return;
+        this._takeoverEnabled = true;
+        const panel = Main.panel;
+        const lm = Main.layoutManager;
+        const panelBox = lm.panelBox;
+        this._panelBoxWasVisible = panelBox.visible;
+        panelBox.hide();
+        // 取消对 panelBox 的 chrome 追踪，去除 affectsStruts 占位与
+        // trackFullscreen 强制显示，让工作区从 y=0 开始、胶囊像 Dock 一样纯悬浮
+        if (lm._findActor(panelBox) !== -1) {
+            lm._untrackActor(panelBox);
+            this._panelBoxUntracked = true;
+        }
+
+        // 后续扩展通过 addToStatusArea 加入的指示器，自动转投胶囊
+        if (!this._origAddToStatusArea) {
+            this._origAddToStatusArea = panel.addToStatusArea;
+            panel.addToStatusArea = (...args) => {
+                const indicator = this._origAddToStatusArea.apply(panel, args);
+                if (this._takeoverEnabled)
+                    this._adoptIndicator(args[0], indicator);
+                return indicator;
+            };
+        }
+
+        // 采纳现有指示器，按期望顺序排列进胶囊
+        const wantSysMenu = this._settings?.get_boolean('takeover-system-menu') ?? false;
+        const roles = Object.keys(panel.statusArea);
+        // 先放 dateMenu、keyboard，再放扩展指示器，最后放 quickSettings
+        roles.sort((a, b) => this._pillRoleRank(a, wantSysMenu) - this._pillRoleRank(b, wantSysMenu));
+        for (const role of roles)
+            this._adoptIndicator(role, panel.statusArea[role], wantSysMenu);
+    }
+
+    _pillRoleRank(role, wantSysMenu) {
+        if (role === 'dateMenu')
+            return 0;
+        if (role === 'keyboard')
+            return 1;
+        if (role === 'quickSettings')
+            return wantSysMenu ? 3 : 99;
+        if (PANEL_INTERNAL_ROLES.has(role))
+            return 98;
+        return 2; // 第三方扩展指示器（天气、输入法扩展等）
+    }
+
+    _shouldAdoptRole(role, wantSysMenu) {
+        if (role === 'activities')
+            return false;
+        if (role === 'quickSettings')
+            return wantSysMenu;
+        // screenRecording / screenSharing / dwellClick / a11y 保持原位（隐藏帧不占空间），
+        // 需要时它们仍能显示，但顶栏已隐藏，故放到胶囊里更稳妥
+        return !!Main.panel.statusArea[role]?.container;
+    }
+
+    _adoptIndicator(role, indicator, wantSysMenu = this._settings?.get_boolean('takeover-system-menu') ?? false) {
+        if (!indicator?.container || this._adoptedIndicators.has(role))
+            return;
+        if (!this._shouldAdoptRole(role, wantSysMenu))
+            return;
+        const container = indicator.container;
+        const origParent = container.get_parent();
+        if (!origParent)
+            return;
+        const origIndex = origParent.get_children().indexOf(container);
+        const origYAlign = container.y_align;
+        this._adoptedIndicators.set(role, {
+            container, origParent, origIndex, origYAlign,
+        });
+        origParent.remove_child(container);
+        container.y_align = Clutter.ActorAlign.CENTER;
+        this._pill.add_child(container);
+    }
+
+    _restoreTopPanel() {
+        if (!this._takeoverEnabled)
+            return;
+        this._takeoverEnabled = false;
+        for (const role of [...this._adoptedIndicators.keys()])
+            this._unadoptIndicator(role);
+        if (this._origAddToStatusArea) {
+            Main.panel.addToStatusArea = this._origAddToStatusArea;
+            this._origAddToStatusArea = null;
+        }
+        const lm = Main.layoutManager;
+        const panelBox = lm.panelBox;
+        // 只在确实由本扩展 untrack 过、且 panelBox 仍是当前对象时恢复追踪；
+        // 避免 Shell 顶栏已被重建/销毁时对失效 actor 调用 _trackActor 触发 SEGV。
+        if (this._panelBoxUntracked && lm.panelBox === panelBox &&
+            lm._findActor(panelBox) === -1) {
+            this._panelBoxUntracked = false;
+            try {
+                lm._trackActor(panelBox, {affectsStruts: true, trackFullscreen: true});
+            } catch (e) {
+                logError(e, 'PillDock: failed to re-track panelBox');
+            }
+        }
+        if (panelBox && this._panelBoxWasVisible !== undefined)
+            panelBox.visible = this._panelBoxWasVisible;
     }
 
     // 空分区隐藏其透明框架与相邻分隔线；非空分区按统一 ITEM_SIZE 框架对齐
