@@ -5,7 +5,8 @@ import St from 'gi://St';
 
 let container = null;
 let itemSize = 40;
-const icons = new Map(); // statusIcon -> 统一尺寸的 wrapper actor
+const icons = new Map(); // statusIcon -> {wrapper, visibleId}
+let onChange = null;
 
 export function setContainer(actor, options = {}) {
     container = actor;
@@ -15,6 +16,19 @@ export function setContainer(actor, options = {}) {
 
 export function getContainer() {
     return container;
+}
+
+// 托盘图标挂载/移除/可见性/PID 变化时通知 Dock 重算运行区（用于按 PID 去重）
+export function setOnChange(callback) {
+    onChange = callback;
+}
+
+export function notifyChange() {
+    try {
+        onChange?.();
+    } catch (e) {
+        logError(e, 'PillDock: tray change callback failed');
+    }
 }
 
 export function addIcon(statusIcon) {
@@ -39,22 +53,32 @@ export function addIcon(statusIcon) {
     });
     wrapper.set_pivot_point(0.5, 1.0);
     wrapper.set_child(inner);
-    container.add_child(wrapper);
 
-    const id = statusIcon.connect('destroy', () => {
-        statusIcon.disconnect(id);
+    // 图标就绪/状态切换会改变 visible，需同步刷新运行区去重
+    const visibleId = statusIcon.connect('notify::visible', () => notifyChange());
+    const destroyId = statusIcon.connect('destroy', () => {
         icons.delete(statusIcon);
+        statusIcon.disconnect(destroyId);
+        statusIcon.disconnect(visibleId);
         wrapper.destroy();
+        notifyChange();
     });
-    icons.set(statusIcon, wrapper);
+    container.add_child(wrapper);
+    icons.set(statusIcon, {wrapper, visibleId, destroyId});
+    notifyChange();
 }
 
 export function removeIcon(statusIcon) {
-    const wrapper = icons.get(statusIcon);
-    if (!wrapper)
+    const rec = icons.get(statusIcon);
+    if (!rec)
         return;
     icons.delete(statusIcon);
-    wrapper.destroy();
+    if (statusIcon.disconnect) {
+        statusIcon.disconnect(rec.visibleId);
+        statusIcon.disconnect(rec.destroyId);
+    }
+    rec.wrapper.destroy();
+    notifyChange();
 }
 
 export function getIcons() {
@@ -62,10 +86,28 @@ export function getIcons() {
 }
 
 export function getIconActors() {
-    return [...icons.values()];
+    return [...icons.values()].map(rec => rec.wrapper);
+}
+
+// 当前可见托盘图标对应的 PID 集合，仅用作运行区去重依据
+export function getTrayPids() {
+    const pids = new Set();
+    for (const statusIcon of icons.keys()) {
+        try {
+            if (!statusIcon.visible)
+                continue;
+            const pid = statusIcon.pid;
+            if (Number.isInteger(pid) && pid > 0)
+                pids.add(pid);
+        } catch (e) {
+            // 忽略已销毁的图标
+        }
+    }
+    return pids;
 }
 
 export function clear() {
     [...icons.keys()].forEach(i => i.destroy());
     icons.clear();
+    notifyChange();
 }

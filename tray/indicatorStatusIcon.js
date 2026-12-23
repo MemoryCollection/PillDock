@@ -134,6 +134,11 @@ export const BaseStatusIcon = GObject.registerClass({
         throw new GObject.NotImplementedError('uniqueId in %s'.format(this.constructor.name));
     }
 
+    // 拥有该托盘图标的进程 PID（用于与运行中程序区按 PID 去重）
+    get pid() {
+        return null;
+    }
+
     _showIfReady() {
         this.visible = this.isReady();
     }
@@ -280,6 +285,8 @@ export const IndicatorStatusIcon = GObject.registerClass({
         Util.connectSmart(this._indicator, 'accessible-name', this, () => {
             this.accessibleName = this._indicator.accessibleName;
         });
+        Util.connectSmart(this._indicator, 'pid-changed', this,
+            () => TrayHost.notifyChange());
         Util.connectSmart(this._indicator, 'destroy', this, () => this.destroy());
 
         this.connect('notify::visible', () => this._updateMenu());
@@ -299,6 +306,10 @@ export const IndicatorStatusIcon = GObject.registerClass({
 
     get uniqueId() {
         return this._indicator.uniqueId;
+    }
+
+    get pid() {
+        return this._indicator?.pid ?? null;
     }
 
     isReady() {
@@ -535,6 +546,10 @@ export const IndicatorStatusTrayIcon = GObject.registerClass({
         return `legacy:${this._icon.wm_class}:${this._icon.pid}`;
     }
 
+    get pid() {
+        return this._icon?.pid ?? null;
+    }
+
     vfunc_navigate_focus(from, direction) {
         this.grab_key_focus();
         return super.vfunc_navigate_focus(from, direction);
@@ -607,8 +622,10 @@ export const IndicatorStatusTrayIcon = GObject.registerClass({
     _updateIconSize() {
         const settings = SettingsManager.getDefaultGSettings();
         const {scaleFactor} = St.ThemeContext.get_for_stage(global.stage);
-        let iconSize = settings.get_int('icon-size');
-
+        // 托盘图标单独一档尺寸：与应用图标同槽位对齐，但字形更小、不抢视觉重心
+        let iconSize = settings.get_int('tray-icon-size');
+        if (iconSize <= 0)
+            iconSize = settings.get_int('icon-size');
         if (iconSize <= 0)
             iconSize = DEFAULT_ICON_SIZE;
 
@@ -619,5 +636,6 @@ export const IndicatorStatusTrayIcon = GObject.registerClass({
             xAlign: Clutter.ActorAlign.CENTER,
             yAlign: Clutter.ActorAlign.CENTER,
         });
+        this._icon.setIconSize?.(iconSize);
     }
 });

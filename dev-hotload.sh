@@ -51,6 +51,7 @@ JS="(async () => {
   ext.stateObj = new mod.default({...ext.metadata, dir, path: dir.get_path()});
   await ext.stateObj.enable();
   em._changeExtensionState(ext, 1);
+  global['__pilldock_dev'] = ext.stateObj;
   return \"loaded\";
 })()"
 

@@ -6,7 +6,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import St from 'gi://St';
 
-const ICON_SIZE = 18;
+const ICON_SIZE = 16;
 
 const BUS_NAME_UP = 'org.freedesktop.UPower';
 const PATH_UP = '/org/freedesktop/UPower';
@@ -71,8 +71,8 @@ function ssidToString(ssid) {
 }
 
 export class PillStatusIndicators {
-    constructor({pill, settings, isActive, onChanged}) {
-        this._pill = pill;
+    constructor({container, settings, isActive, onChanged}) {
+        this._container = container;
         this._settings = settings;
         this._isActive = isActive ?? (() => true);
         this._onChanged = onChanged;
@@ -118,7 +118,7 @@ export class PillStatusIndicators {
     }
 
     sync() {
-        if (!this._pill || !this._settings)
+        if (!this._container || !this._settings)
             return;
         const active = this._isActive() &&
             this._settings.get_boolean('takeover-top-panel');
@@ -191,12 +191,12 @@ export class PillStatusIndicators {
         }
         this._subIds = [];
         for (const item of Object.values(this._buttons)) {
-            if (this._pill?.contains(item.button))
-                this._pill.remove_child(item.button);
+            if (this._container?.contains(item.button))
+                this._container.remove_child(item.button);
             item.button.destroy();
         }
         this._buttons = {};
-        this._pill = null;
+        this._container = null;
         this._settings = null;
         this._onChanged = null;
     }
@@ -205,7 +205,7 @@ export class PillStatusIndicators {
 
     _createButton(name, index) {
         const box = new St.BoxLayout({
-            style: 'spacing: 3px;',
+            style: 'spacing: 4px;',
             y_align: Clutter.ActorAlign.CENTER,
         });
         const icon = new St.Icon({
@@ -214,7 +214,7 @@ export class PillStatusIndicators {
         });
         const label = new St.Label({
             y_align: Clutter.ActorAlign.CENTER,
-            style: 'font-size: 10px; font-weight: 600;',
+            style: 'font-size: 11px; font-weight: 500;',
         });
         box.add_child(icon);
         box.add_child(label);
@@ -229,8 +229,8 @@ export class PillStatusIndicators {
         button.connect('clicked', () => this._onClicked(name));
         button.connect('notify::hover', () => this._refreshButtonStyle(name));
         button.hide();
-        this._pill.insert_child_at_index(button, index);
-        this._buttons[name] = {button, icon, label};
+        this._container.insert_child_at_index(button, index);
+        this._buttons[name] = {button, icon, label, box};
     }
 
     _refreshButtonStyle(name) {
@@ -241,8 +241,8 @@ export class PillStatusIndicators {
             ? `background-color: ${this._hoverBg};`
             : '';
         item.button.set_style(`
-            padding: 0 5px;
-            border-radius: 14px;
+            padding: 4px;
+            border-radius: 12px;
             color: ${this._fg};
             ${hover}
         `);
@@ -259,7 +259,11 @@ export class PillStatusIndicators {
             item.icon.icon_name = iconName;
         if (item.label.text !== labelText)
             item.label.text = labelText;
-        item.label.visible = !!labelText;
+        // 默认只显示图标，数值写入无障碍名；开启「显示数值」后以小字并排展示
+        const showValue = this._settings?.get_boolean('pill-show-values');
+        item.label.visible = !!showValue && !!labelText;
+        // 隐藏数值时清掉间距，否则图标会被空标签挤偏，整行看起来不齐
+        item.box.set_style(`spacing: ${showValue && labelText ? 4 : 0}px;`);
         item.button.accessible_name = accessibleName;
     }
 

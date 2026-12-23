@@ -26,6 +26,8 @@ import {Logger} from './tray/logger.js';
 // 运行中程序区与托盘区共用的统一视觉规格
 const ICON_SIZE = 34;
 const ITEM_SIZE = 40;
+// 托盘图标降为次级层级：仍占 40px 槽位与基线对齐，但字形更小、不与应用图标抢重心
+const TRAY_ICON_SIZE = 20;
 const DOCK_HEIGHT = 56;
 const PILL_HEIGHT = 44;
 const MAGNIFY_MAX_SCALE = 1.35;
@@ -33,6 +35,21 @@ const MAGNIFY_RADIUS = 140;
 const MAGNIFY_DURATION = 140;
 const MAX_INDICATOR_DOTS = 3;
 const DRAG_THRESHOLD = 8;
+// 名称气泡：位于 Dock 上方的偏移量与淡入淡出时长
+const LABEL_BUBBLE_OFFSET = 46;
+const LABEL_BUBBLE_FADE = 120;
+
+// 胶囊内部排版方案：分组（带分隔线）/ 极简（无分隔线）
+const PILL_LAYOUTS = {
+    grouped: {
+        height: 40, radius: '20px', pad: '0 12px', gap: '7px',
+        separators: true, clockSize: 13,
+    },
+    minimal: {
+        height: 38, radius: '19px', pad: '0 14px', gap: '10px',
+        separators: false, clockSize: 14,
+    },
+};
 
 // 内置样式表：每套含 dark / light 两套配色，几何参数共用。
 // dock-style 选 classic / pill / matte，color-scheme 选 auto / dark / light。
@@ -42,6 +59,7 @@ const STYLE_PRESETS = {
         radiusDock: '18px', radiusPill: '22px',
         padDock: '4px 8px', padPill: '0 10px',
         gapDock: '6px', gapPill: '4px',
+        sepPad: '0px',
         dark: {
             bg: 'rgba(28, 28, 32, 0.82)',
             border: '1px solid rgba(255, 255, 255, 0.14)',
@@ -62,6 +80,7 @@ const STYLE_PRESETS = {
         radiusDock: '999px', radiusPill: '999px',
         padDock: '4px 10px', padPill: '0 14px',
         gapDock: '4px', gapPill: '6px',
+        sepPad: '0px',
         dark: {
             bg: 'rgba(24, 24, 27, 0.90)',
             border: '0px solid transparent',
@@ -82,6 +101,7 @@ const STYLE_PRESETS = {
         radiusDock: '12px', radiusPill: '14px',
         padDock: '4px 8px', padPill: '0 10px',
         gapDock: '5px', gapPill: '3px',
+        sepPad: '0px',
         dark: {
             bg: 'rgba(22, 22, 25, 0.98)',
             border: '1px solid rgba(255, 255, 255, 0.07)',
@@ -95,6 +115,28 @@ const STYLE_PRESETS = {
             hi: 'rgba(255, 255, 255, 0.60)',
             shadow: '0 4px 16px rgba(30, 36, 60, 0.10)',
             fg: '#2a2a2d', sep: 'rgba(0, 0, 0, 0.09)',
+        },
+    },
+    // 精致分组：图标槽位留呼吸空间，分区细分隔线两侧留白，网格按钮独立成块
+    refined: {
+        dockHeight: 56, pillHeight: 40,
+        radiusDock: '18px', radiusPill: '20px',
+        padDock: '4px 8px', padPill: '0 12px',
+        gapDock: '2px', gapPill: '7px',
+        sepPad: '6px',
+        dark: {
+            bg: 'rgba(26, 28, 34, 0.86)',
+            border: '1px solid rgba(255, 255, 255, 0.14)',
+            hi: 'rgba(255, 255, 255, 0.10)',
+            shadow: '0 10px 32px rgba(0, 0, 0, 0.46)',
+            fg: '#f1f2f5', sep: 'rgba(255, 255, 255, 0.20)',
+        },
+        light: {
+            bg: 'rgba(250, 250, 252, 0.90)',
+            border: '1px solid rgba(0, 0, 0, 0.10)',
+            hi: 'rgba(255, 255, 255, 0.70)',
+            shadow: '0 10px 30px rgba(30, 36, 60, 0.18)',
+            fg: '#1f2128', sep: 'rgba(0, 0, 0, 0.14)',
         },
     },
 };
@@ -190,6 +232,9 @@ export default class PillDockExtension extends Extension.Extension {
         // 不单独暴露，避免调整后出现两套规格或触发托盘图标重建崩溃。
         if (settings.get_int('icon-size') !== ICON_SIZE)
             settings.set_int('icon-size', ICON_SIZE);
+        // 托盘图标降为次级层级：仍在 40px 槽位内居中，但字形更小
+        if (settings.get_int('tray-icon-size') !== TRAY_ICON_SIZE)
+            settings.set_int('tray-icon-size', TRAY_ICON_SIZE);
         if (settings.get_boolean('compact-mode-enabled'))
             settings.set_boolean('compact-mode-enabled', false);
         for (const key of ['icon-saturation', 'icon-brightness', 'icon-contrast']) {
@@ -211,12 +256,19 @@ export default class PillDockExtension extends Extension.Extension {
                 () => this._syncTopPanel()),
             settings.connect('changed::dock-style', () => this._applyStyle()),
             settings.connect('changed::color-scheme', () => this._applyStyle()),
+            settings.connect('changed::pill-style', () => this._applyStyle()),
+            settings.connect('changed::pill-show-values', () => this._pillStatus?.sync()),
+            settings.connect('changed::dock-show-labels',
+                () => this._syncLabelBubbles()),
             settings.connect('changed::pill-show-power', () => this._pillStatus?.sync()),
             settings.connect('changed::pill-show-wifi', () => this._pillStatus?.sync()),
             settings.connect('changed::pill-show-bluetooth', () => this._pillStatus?.sync()),
             settings.connect('changed::pill-smart-mode', () => this._pillStatus?.sync()),
             settings.connect('changed::pill-wifi-threshold', () => this._pillStatus?.sync()),
+            settings.connect('changed::dock-dedup-tray', () => this._refreshApps()),
         ];
+        // 托盘图标出现/消失/拿到 PID 时，重算运行区去重
+        TrayHost.setOnChange?.(() => this._refreshApps());
         // auto 模式跟随 GNOME 系统明暗（org.gnome.desktop.interface color-scheme）
         this._interfaceSettings = new Gio.Settings({
             schema_id: 'org.gnome.desktop.interface',
@@ -247,7 +299,7 @@ export default class PillDockExtension extends Extension.Extension {
         this._syncShowAppsButton();
         this._syncTopPanel();
         this._pillStatus = new PillStatusIndicators({
-            pill: this._pill,
+            container: this._pillGroups.status,
             settings,
             isActive: () => this._takeoverEnabled,
             onChanged: () => this._updatePositions(),
@@ -497,6 +549,7 @@ export default class PillDockExtension extends Extension.Extension {
         this._overviewDash = null;
         this._restoreTopPanel();
 
+        TrayHost.setOnChange?.(null);
         TrayHost.clear();
         TrayHost.setContainer(null);
         this._pillStatus?.destroy();
@@ -514,12 +567,37 @@ export default class PillDockExtension extends Extension.Extension {
         });
         this._pill.set_style(PILL_STYLE);
 
+        // 胶囊内分组：系统状态 / 扩展指示器（天气等）/ 时钟 / 输入法。
+        // 组间由细分隔线隔开，空分组自动隐藏并连带收起相邻分隔线，
+        // 避免顶栏元素（日期、输入法、天气、数值）挤成一长条。
+        this._pillGroups = {
+            status: new St.BoxLayout({yAlign: Clutter.ActorAlign.CENTER}),
+            ext: new St.BoxLayout({yAlign: Clutter.ActorAlign.CENTER}),
+            clock: new St.BoxLayout({yAlign: Clutter.ActorAlign.CENTER}),
+            input: new St.BoxLayout({yAlign: Clutter.ActorAlign.CENTER}),
+        };
+        this._pillGroupOrder = ['status', 'ext', 'clock', 'input'];
+        this._pillSeparators = [];
+        for (const key of this._pillGroupOrder) {
+            this._pill.add_child(this._pillGroups[key]);
+            if (key === 'input')
+                continue;
+            const sep = new St.Bin({
+                width: 1,
+                height: 18,
+                yAlign: Clutter.ActorAlign.CENTER,
+            });
+            sep.hide();
+            this._pill.add_child(sep);
+            this._pillSeparators.push(sep);
+        }
+
         // 胶囊内自绘的系统菜单图标按钮：点击时把 GNOME 快速设置面板
         // 定位到该按钮下方并打开，不直接搬运原生的 quickSettings 容器。
         this._sysMenuBtn = new St.Button({
             child: new St.Icon({
                 icon_name: 'preferences-system-symbolic',
-                icon_size: 18,
+                icon_size: 16,
             }),
             y_align: Clutter.ActorAlign.CENTER,
             track_hover: true,
@@ -529,6 +607,15 @@ export default class PillDockExtension extends Extension.Extension {
         });
         this._sysMenuBtn.connect('clicked', () => this._onSysMenuClicked());
         this._sysMenuBtn.connect('notify::hover', () => this._refreshSysMenuBtnStyle());
+
+        // 悬停名称气泡：挂在 Dock 同级（uiGroup 为 no_layout，坐标即屏幕坐标），
+        // 这样气泡浮在 Dock 上方，且不会跟着图标放大一起缩放变形。
+        this._labelBubble = new St.Label({
+            text: '',
+            visible: false,
+            reactive: false,
+            yAlign: Clutter.ActorAlign.END,
+        });
 
         // 底部悬浮 Dock
         this._dock = new St.BoxLayout({
@@ -557,16 +644,23 @@ export default class PillDockExtension extends Extension.Extension {
         });
 
         this._separators = [];
+        this._separatorLines = [];
         const addSeparator = () => {
-            const sep = new St.Bin({
+            // 1px 细线放进带左右内边距的外壳：内边距负责分区留白，
+            // 背景色只画在线上，避免整条被涂成宽色块。
+            const line = new St.Widget({
                 width: 1,
-                height: 28,
-                yAlign: Clutter.ActorAlign.CENTER,
+                height: 26,
                 style: 'background-color: rgba(255, 255, 255, 0.18);',
+            });
+            const sep = new St.Bin({
+                yAlign: Clutter.ActorAlign.CENTER,
+                child: line,
             });
             sep.hide();
             this._dock.add_child(sep);
             this._separators.push(sep);
+            this._separatorLines.push(line);
         };
 
         // 运行中程序区
@@ -591,6 +685,9 @@ export default class PillDockExtension extends Extension.Extension {
 
         Main.layoutManager.addChrome(this._pill);
         Main.layoutManager.addChrome(this._dock);
+        // 气泡作为 Dock 的同级节点，浮在 Dock 上方
+        this._dock.get_parent()?.add_child(this._labelBubble);
+        this._dock.connect('notify::visible', () => this._hideLabelBubble());
         // 胶囊宽度随指示器增减变化时保持水平居中
         this._pillWidthId = this._pill.connect('notify::width',
             () => this._updatePositions());
@@ -605,6 +702,8 @@ export default class PillDockExtension extends Extension.Extension {
             return;
         const styleName = this._settings.get_string('dock-style');
         const preset = STYLE_PRESETS[styleName] ?? STYLE_PRESETS.classic;
+        const layout = PILL_LAYOUTS[this._settings.get_string('pill-style')] ??
+            PILL_LAYOUTS.grouped;
         const scheme = this._settings.get_string('color-scheme');
         const systemDark =
             this._interfaceSettings?.get_string('color-scheme') === 'prefer-dark';
@@ -612,19 +711,85 @@ export default class PillDockExtension extends Extension.Extension {
         const c = dark ? preset.dark : preset.light;
 
         this._dock.height = preset.dockHeight;
-        this._pill.height = preset.pillHeight;
+        this._pill.height = layout.height;
         this._dock.set_style(buildSurfaceStyle(preset, c,
             preset.radiusDock, preset.padDock, preset.gapDock));
         this._pill.set_style(buildSurfaceStyle(preset, c,
-            preset.radiusPill, preset.padPill, preset.gapPill, c.fg));
+            layout.radius, layout.pad, layout.gap, c.fg));
         this._sysMenuFg = c.fg;
+        this._pillFg = c.fg;
         this._sysMenuHover = dark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(0, 0, 0, 0.10)';
         this._refreshSysMenuBtnStyle();
+        this._refreshShowAppsButtonStyle();
+        this._refreshBubbleStyle(dark);
         this._pillStatus?.setStyle(c.fg, this._sysMenuHover);
         for (const sep of this._separators)
+            sep.set_style(`padding: ${preset.sepPad};`);
+        for (const line of this._separatorLines ?? [])
+            line.set_style(`background-color: ${c.sep};`);
+        for (const sep of this._pillSeparators ?? [])
             sep.set_style(`background-color: ${c.sep};`);
 
+        // 时钟标签：日与时间使用同一字号，只统一字重与颜色，不做大小分级
+        this._styleClockLabel();
+        this._updatePillSeparators();
         this._updatePositions();
+    }
+
+    // GNOME 原生时钟标签（dateMenu._clockDisplay）统一字号字重；
+    // 日期与时间保持同字号，避免大小分级带来的割裂感。
+    _styleClockLabel() {
+        const rec = this._adoptedIndicators?.get('dateMenu');
+        const label = this._findClockLabel(rec?.indicator);
+        if (!label)
+            return;
+        const layout = PILL_LAYOUTS[this._settings?.get_string('pill-style')] ??
+            PILL_LAYOUTS.grouped;
+        const fg = this._pillFg ?? '#f2f2f2';
+        try {
+            label.set_style(`
+                font-size: ${layout.clockSize}px;
+                font-weight: 500;
+                color: ${fg};
+            `);
+        } catch (e) {
+            logError(e, 'PillDock: failed to style clock label');
+        }
+    }
+
+    // 找到 dateMenu 里的时钟文本标签；GNOME 50 为 _clockDisplay，
+    // 其他版本则递归查找第一个可见 St.Label 作为兜底。
+    _findClockLabel(indicator) {
+        const direct = indicator?._clockDisplay;
+        if (direct instanceof St.Label)
+            return direct;
+        const walk = (actor) => {
+            if (!actor)
+                return null;
+            for (const child of actor.get_children()) {
+                if (child instanceof St.Label && child.visible)
+                    return child;
+                const found = walk(child);
+                if (found)
+                    return found;
+            }
+            return null;
+        };
+        return walk(indicator?.container);
+    }
+
+    // 分隔线：仅在相邻两组都非空时显示（极简方案全部隐藏）
+    _updatePillSeparators() {
+        if (!this._pillSeparators?.length || !this._pillGroups)
+            return;
+        const layout = PILL_LAYOUTS[this._settings?.get_string('pill-style')] ??
+            PILL_LAYOUTS.grouped;
+        const filled = this._pillGroupOrder.map(key =>
+            this._pillGroups[key]?.get_children().some(child => child.visible) ?? false);
+        for (let i = 0; i < this._pillSeparators.length; i++) {
+            this._pillSeparators[i].visible =
+                layout.separators && filled[i] && filled[i + 1];
+        }
     }
 
     _updatePositions() {
@@ -649,20 +814,69 @@ export default class PillDockExtension extends Extension.Extension {
     }
 
     // ===== 卷宗与设备区 + 显示应用程序按钮 =====
+    // ===== 悬停名称气泡（仅运行区与卷宗区，托盘不弹） =====
+    _showLabelBubble(text, actor) {
+        const bubble = this._labelBubble;
+        if (!bubble || !actor || !text)
+            return;
+        if (!this._settings?.get_boolean('dock-show-labels'))
+            return;
+        bubble.text = text;
+        bubble.show();
+        const [x, y] = actor.get_transformed_position();
+        // 部分 St 版本的 get_preferred_width/height 返回 [最小, 自然] 数组，需取自然值
+        const prefWidth = bubble.get_preferred_width(-1);
+        const prefHeight = bubble.get_preferred_height(Array.isArray(prefWidth) ? prefWidth[1] : prefWidth);
+        const width = Array.isArray(prefWidth) ? prefWidth[1] : prefWidth;
+        const height = Array.isArray(prefHeight) ? prefHeight[1] : prefHeight;
+        // 图标以底部中心为锚点放大，中心点需按当前缩放换算
+        const scale = actor.scale_x || 1;
+        const centerX = x + (actor.width * scale) / 2;
+        bubble.set_position(
+            Math.round(centerX - width / 2),
+            Math.round(y - height - 10));
+    }
+
+    _hideLabelBubble() {
+        this._labelBubble?.hide();
+    }
+
+    // 设置项切换时收起已弹出的气泡
+    _syncLabelBubbles() {
+        this._hideLabelBubble();
+    }
+
+    _refreshBubbleStyle(dark) {
+        if (!this._labelBubble)
+            return;
+        this._labelBubble.set_style(`
+            font-size: 11px;
+            font-weight: 500;
+            padding: 6px;
+            border-radius: 8px;
+            background-color: ${dark ? 'rgba(245, 246, 250, 0.96)' : 'rgba(28, 30, 36, 0.94)'};
+            color: ${dark ? '#1b1d23' : '#f2f3f5'};
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32);
+        `);
+    }
+
     _createShowAppsButton() {
         const icon = new St.Icon({
             iconName: 'view-app-grid-symbolic',
-            iconSize: ICON_SIZE,
+            iconSize: 22,
         });
         const button = new St.Button({
-            width: ITEM_SIZE,
-            height: ITEM_SIZE,
+            width: 36,
+            height: 36,
             child: icon,
             xAlign: Clutter.ActorAlign.CENTER,
             yAlign: Clutter.ActorAlign.CENTER,
+            track_hover: true,
             accessibleName: '显示应用程序',
         });
         button.connect('clicked', () => this._toggleShowApps());
+        button.connect('notify::hover', () => this._refreshShowAppsButtonStyle());
+        this._showAppsButton = button;
         const container = new St.Widget({
             layoutManager: new Clutter.BinLayout(),
             width: ITEM_SIZE,
@@ -671,6 +885,20 @@ export default class PillDockExtension extends Extension.Extension {
         container.add_child(button);
         container.set_pivot_point(0.5, 1.0);
         return container;
+    }
+
+    // 网格按钮独立成圆角块，hover 时给出底色，与应用图标区分层次
+    _refreshShowAppsButtonStyle() {
+        if (!this._showAppsButton)
+            return;
+        const hover = this._showAppsButton.hover
+            ? `background-color: ${this._sysMenuHover ?? 'rgba(255, 255, 255, 0.14)'};`
+            : '';
+        this._showAppsButton.set_style(`
+            border-radius: 11px;
+            color: ${this._sysMenuFg ?? '#f2f2f2'};
+            ${hover}
+        `);
     }
 
     _toggleShowApps() {
@@ -752,8 +980,8 @@ export default class PillDockExtension extends Extension.Extension {
             ? `background-color: ${this._sysMenuHover ?? 'rgba(255,255,255,0.14)'};`
             : '';
         this._sysMenuBtn.set_style(`
-            padding: 0 6px;
-            border-radius: 16px;
+            padding: 5px;
+            border-radius: 14px;
             color: ${this._sysMenuFg ?? '#f2f2f2'};
             ${hover}
         `);
@@ -792,7 +1020,9 @@ export default class PillDockExtension extends Extension.Extension {
             void rec.origParent.visible;
             if (rec.destroyId)
                 rec.container.disconnect(rec.destroyId);
-            if (this._pill?.contains(rec.container))
+            if (rec.group?.contains(rec.container))
+                rec.group.remove_child(rec.container);
+            else if (this._pill?.contains(rec.container))
                 this._pill.remove_child(rec.container);
             rec.container.y_align = rec.origYAlign;
             const idx = Math.min(rec.origIndex, rec.origParent.get_children().length);
@@ -843,14 +1073,23 @@ export default class PillDockExtension extends Extension.Extension {
 
     _pillRoleRank(role, wantSysMenu) {
         if (role === 'dateMenu')
-            return 0;
-        if (role === 'keyboard')
             return 1;
+        if (role === 'keyboard')
+            return 2;
         if (role === 'quickSettings')
             return wantSysMenu ? 3 : 99;
         if (PANEL_INTERNAL_ROLES.has(role))
             return 98;
-        return 2; // 第三方扩展指示器（天气、输入法扩展等）
+        return 0; // 第三方扩展指示器（天气等）排在时钟左侧
+    }
+
+    // 指示器按功能归入胶囊分组：时钟 / 输入法 / 其余扩展指示器
+    _pillGroupForRole(role) {
+        if (role === 'dateMenu')
+            return this._pillGroups?.clock;
+        if (role === 'keyboard')
+            return this._pillGroups?.input;
+        return this._pillGroups?.ext;
     }
 
     _shouldAdoptRole(role, wantSysMenu) {
@@ -878,15 +1117,29 @@ export default class PillDockExtension extends Extension.Extension {
         // 指示器所属扩展重载/注销时会自行销毁 container，监听 destroy 及时移除记录，
         // 避免 disable 恢复顶栏时再访问已 dispose 的容器。
         const destroyId = container.connect('destroy', () => {
-            if (this._adoptedIndicators.get(role)?.container === container)
+            if (this._adoptedIndicators.get(role)?.container === container) {
                 this._adoptedIndicators.delete(role);
+                this._updatePillSeparators();
+            }
         });
         this._adoptedIndicators.set(role, {
-            container, origParent, origIndex, origYAlign, destroyId,
+            container, origParent, origIndex, origYAlign, destroyId, indicator,
+            group: this._pillGroupForRole(role),
         });
         origParent.remove_child(container);
         container.y_align = Clutter.ActorAlign.CENTER;
-        this._pill.add_child(container);
+        // 顶栏指示器自带主题内边距，搬进胶囊后统一清零，
+        // 让各元素高度一致、垂直居中在同一行上
+        container.set_style(
+            'padding: 0px; -natural-hpadding: 0px; -minimum-hpadding: 0px;');
+        const group = this._pillGroupForRole(role);
+        if (group)
+            group.add_child(container);
+        else
+            this._pill.add_child(container);
+        this._updatePillSeparators();
+        if (role === 'dateMenu')
+            this._styleClockLabel();
     }
 
     _restoreTopPanel() {
@@ -911,6 +1164,7 @@ export default class PillDockExtension extends Extension.Extension {
         }
         for (const role of [...this._adoptedIndicators.keys()])
             this._unadoptIndicator(role);
+        this._updatePillSeparators();
         if (this._origAddToStatusArea) {
             Main.panel.addToStatusArea = this._origAddToStatusArea;
             this._origAddToStatusArea = null;
@@ -1021,13 +1275,21 @@ export default class PillDockExtension extends Extension.Extension {
         icon.xAlign = Clutter.ActorAlign.CENTER;
         icon.yAlign = Clutter.ActorAlign.CENTER;
 
+        let container = null;
         const button = new St.Button({
             width: ITEM_SIZE,
             height: ITEM_SIZE,
             child: icon,
             xAlign: Clutter.ActorAlign.CENTER,
             yAlign: Clutter.ActorAlign.CENTER,
+            track_hover: true,
             accessibleName: entry.name,
+        });
+        button.connect('notify::hover', () => {
+            if (button.hover)
+                this._showLabelBubble(entry.name, container);
+            else
+                this._hideLabelBubble();
         });
         button.connect('button-press-event', (actor, event) => {
             const current = this._mountIcons.get(entry.id)?.entry ?? entry;
@@ -1043,7 +1305,7 @@ export default class PillDockExtension extends Extension.Extension {
             return Clutter.EVENT_PROPAGATE;
         });
 
-        const container = new St.Widget({
+        container = new St.Widget({
             layoutManager: new Clutter.BinLayout(),
             width: ITEM_SIZE,
             height: ITEM_SIZE,
@@ -1091,12 +1353,18 @@ export default class PillDockExtension extends Extension.Extension {
         if (this._drag)
             this._cancelDrag();
         const running = this._appSystem.get_running();
-        const runningMap = new Map(running.map(app => [app.get_id(), app]));
+        // 去重：同 PID 已在托盘区显示图标的程序，不再于运行区重复显示
+        const dedupIds = this._getDedupAppIds(running);
+        const runningMap = new Map(running
+            .filter(app => !dedupIds.has(app.get_id()))
+            .map(app => [app.get_id(), app]));
         const desired = new Map();
 
         // 固定应用始终靠前，按 GNOME 原生收藏顺序（GNOME 50 的 getFavorites 返回 Shell.App 对象）
         for (const favApp of this._favorites.getFavorites()) {
             const id = favApp.get_id();
+            if (dedupIds.has(id))
+                continue;
             const app = runningMap.get(id) ?? favApp;
             if (!desired.has(id))
                 desired.set(id, app);
@@ -1133,22 +1401,63 @@ export default class PillDockExtension extends Extension.Extension {
         this._updateSeparators();
     }
 
+    // 计算需从运行区排除的应用：其任一窗口进程 PID 与可见托盘图标相同
+    _getDedupAppIds(running) {
+        const ids = new Set();
+        let enabled = true;
+        try {
+            enabled = this._settings?.get_boolean('dock-dedup-tray') ?? true;
+        } catch (e) {
+            // Shell 若仍缓存旧 schema，按默认开启处理
+        }
+        if (!enabled)
+            return ids;
+        const trayPids = TrayHost.getTrayPids?.() ?? new Set();
+        if (trayPids.size === 0)
+            return ids;
+        for (const app of running) {
+            if (this._appHasTrayPid(app, trayPids))
+                ids.add(app.get_id());
+        }
+        return ids;
+    }
+
+    _appHasTrayPid(app, trayPids) {
+        let pids = [];
+        try {
+            pids = typeof app.get_pids === 'function'
+                ? app.get_pids()
+                : app.get_windows().map(win => win.get_pid());
+        } catch (e) {
+            pids = app.get_windows().map(win => win.get_pid());
+        }
+        return Array.from(pids ?? []).some(pid => trayPids.has(pid));
+    }
+
     _createAppIcon(app) {
         const icon = app.create_icon_texture(ICON_SIZE);
         icon.reactive = false;
         icon.xAlign = Clutter.ActorAlign.CENTER;
         icon.yAlign = Clutter.ActorAlign.CENTER;
 
+        let container = null;
         const button = new St.Button({
             width: ITEM_SIZE,
             height: ITEM_SIZE,
             child: icon,
             xAlign: Clutter.ActorAlign.CENTER,
             yAlign: Clutter.ActorAlign.CENTER,
+            track_hover: true,
             accessibleName: app.get_name(),
         });
         button.connect('button-press-event', (actor, event) =>
             this._onAppButtonPress(app, item, event));
+        button.connect('notify::hover', () => {
+            if (button.hover)
+                this._showLabelBubble(app.get_name(), container);
+            else
+                this._hideLabelBubble();
+        });
 
         // 运行指示器：叠在图标底部的小圆点，不占图标尺寸
         const indicator = new St.BoxLayout({
@@ -1170,7 +1479,7 @@ export default class PillDockExtension extends Extension.Extension {
         }
 
         // 用 BinLayout 让按钮与指示器重叠，保持两区图标规格一致
-        const container = new St.Widget({
+        container = new St.Widget({
             layoutManager: new Clutter.BinLayout(),
             width: ITEM_SIZE,
             height: ITEM_SIZE,
@@ -1594,9 +1903,13 @@ export default class PillDockExtension extends Extension.Extension {
             Main.layoutManager.removeChrome(actor);
             actor.destroy();
         }
+        // 名称气泡挂在 uiGroup 上（Dock 的同级），需单独销毁
+        this._labelBubble?.destroy();
+        this._labelBubble = null;
         this._dock = null;
         this._pill = null;
         this._sysMenuBtn = null;
+        this._showAppsButton = null;
         this._origQuickSettingsSource = null;
         this._appsBox = null;
         this._mountsBox = null;
@@ -1607,6 +1920,9 @@ export default class PillDockExtension extends Extension.Extension {
         this._trayFrame = null;
         this._launcherFrame = null;
         this._separators = null;
+        this._separatorLines = null;
+        this._pillGroups = null;
+        this._pillSeparators = null;
     }
 
     _maybeEnableTray() {

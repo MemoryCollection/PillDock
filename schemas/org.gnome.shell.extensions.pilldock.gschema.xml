@@ -25,6 +25,11 @@
       <summary>Icon size</summary>
       <description>Icon size in pixel</description>
     </key>
+    <key name="tray-icon-size" type="i">
+      <default>20</default>
+      <summary>Tray icon size</summary>
+      <description>Icon size in pixel for tray indicators, drawn smaller so they stay visually secondary</description>
+    </key>
     <key name="compact-mode-enabled" type="b">
       <default>false</default>
       <summary>Compact Mode</summary>
@@ -86,9 +91,24 @@
       <description>Also move the quick settings (system menu) indicator into the pill</description>
     </key>
     <key name="dock-style" type="s">
-      <default>'classic'</default>
+      <default>'refined'</default>
       <summary>Dock and pill visual style</summary>
-      <description>One of classic (glass), pill (minimal), matte (deep)</description>
+      <description>One of refined (grouped), classic (glass), pill (minimal), matte (deep)</description>
+    </key>
+    <key name="pill-style" type="s">
+      <default>'grouped'</default>
+      <summary>Pill internal layout</summary>
+      <description>One of grouped (separators between groups), minimal (no separators)</description>
+    </key>
+    <key name="dock-show-labels" type="b">
+      <default>false</default>
+      <summary>Show name bubble on hover</summary>
+      <description>Show the application name above the icon when hovering a running app or volume in the Dock</description>
+    </key>
+    <key name="dock-dedup-tray" type="b">
+      <default>true</default>
+      <summary>Deduplicate Dock icons against tray icons by PID</summary>
+      <description>Do not show a running-app icon when a visible tray icon belongs to the same process</description>
     </key>
     <key name="color-scheme" type="s">
       <default>'auto'</default>
@@ -115,6 +135,11 @@
     <key name="pill-wifi-threshold" type="i">
       <default>50</default>
       <summary>Wi-Fi weak signal threshold in percent</summary>
+    </key>
+    <key name="pill-show-values" type="b">
+      <default>false</default>
+      <summary>Show numeric values next to pill status icons</summary>
+      <description>Display the battery and Wi-Fi percentage next to their icons in the pill</description>
     </key>
   </schema>
 </schemalist>

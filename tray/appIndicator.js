@@ -438,6 +438,7 @@ export class AppIndicator extends Signals.EventEmitter {
         this.busName = busName;
         this._service = service;
         this._uniqueId = Util.indicatorId(service, busName, object);
+        this._pid = null;
 
         this._cancellable = new Gio.Cancellable();
         this._proxy = new AppIndicatorProxy(busName, object);
@@ -496,20 +497,39 @@ export class AppIndicator extends Signals.EventEmitter {
 
         if (!this.hasNameOwner) {
             delete this._appInfo;
-            return;
-        } else if (this._appInfo) {
+            this._setPid(null);
             return;
         }
 
+        // 解析该 D-Bus 连接所属进程，供 Dock 按 PID 对运行区图标去重
+        let pid = this._pid;
+        if (pid === null) {
+            try {
+                pid = await DBusUtils.getProcessId(
+                    this._proxy.g_name_owner ?? this.busName, cancellable);
+            } catch (e) {
+                if (!e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED)) {
+                    Util.Logger.debug(
+                        `${this.uniqueId}, failed getting process id: ${e.message}`);
+                }
+            }
+        }
+        this._setPid(pid ?? null);
+
+        if (this._appInfo)
+            return;
+
         let commandLine;
         try {
-            const pid = await DBusUtils.getProcessId(this.busName, cancellable);
-            this._appInfo =
-                Shell.WindowTracker.get_default().get_app_from_pid(pid)?.appInfo;
+            const appPid = this._pid;
+            if (appPid !== null) {
+                this._appInfo =
+                    Shell.WindowTracker.get_default().get_app_from_pid(appPid)?.appInfo;
 
-            if (!this._appInfo) {
-                commandLine = await DBusUtils.getProcessNameForPid(pid,
-                    cancellable, GLib.PRIORITY_LOW);
+                if (!this._appInfo) {
+                    commandLine = await DBusUtils.getProcessNameForPid(appPid,
+                        cancellable, GLib.PRIORITY_LOW);
+                }
             }
         } catch (e) {
             if (e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
@@ -526,6 +546,13 @@ export class AppIndicator extends Signals.EventEmitter {
                 commandLine ?? 'true', this.title ?? this.id,
                 Gio.AppInfoCreateFlags.SUPPORTS_STARTUP_NOTIFICATION);
         }
+    }
+
+    _setPid(pid) {
+        if (this._pid === pid)
+            return;
+        this._pid = pid;
+        this.emit('pid-changed');
     }
 
     _checkIfReady() {
@@ -584,6 +611,7 @@ export class AppIndicator extends Signals.EventEmitter {
 
     async _nameOwnerChanged() {
         const cancellable = this._cancellable;
+        this._setPid(null);
 
         if (!this.hasNameOwner) {
             this._checkIfReady();
@@ -608,6 +636,10 @@ export class AppIndicator extends Signals.EventEmitter {
     }
 
     // public property getters
+    get pid() {
+        return this._pid;
+    }
+
     get title() {
         return this._proxy.Title;
     }
@@ -796,6 +828,7 @@ export class AppIndicator extends Signals.EventEmitter {
         this.emit('destroy');
 
         this.disconnectAll();
+        this._pid = null;
         this._proxy.destroy();
         this._cancellable.cancel();
         this._invalidatedPixmapsIcons.clear();
@@ -983,6 +1016,16 @@ export const IconActor = GObject.registerClass({
         return this._userWritablePaths;
     }
 
+    setIconSize(iconSize) {
+        if (!iconSize || this._iconSize === iconSize)
+            return;
+        this._iconSize = iconSize;
+        const themeContext = St.ThemeContext.get_for_stage(global.stage);
+        this.height = iconSize * themeContext.scale_factor;
+        this.set_icon_size(iconSize);
+        this._invalidateIconWhenFullyReady();
+    }
+
     _init(indicator, iconSize) {
         super._init({
             reactive: true,
@@ -994,6 +1037,12 @@ export const IconActor = GObject.registerClass({
         this.add_style_class_name('appindicator-icon');
         this.add_style_class_name('status-notifier-icon');
         this.set_style(AppIndicatorsIconActor.DEFAULT_STYLE);
+
+        // 托盘图标尺寸单独一档：与应用图标同槽位对齐，但字形更小、不抢视觉重心
+        const configuredSize = SettingsManager.getDefaultGSettings()
+            .get_int('tray-icon-size');
+        if (configuredSize > 0)
+            iconSize = configuredSize;
 
         const themeContext = St.ThemeContext.get_for_stage(global.stage);
         this.height = iconSize * themeContext.scale_factor;
@@ -1021,6 +1070,8 @@ export const IconActor = GObject.registerClass({
         const settings = SettingsManager.getDefaultGSettings();
         Util.connectSmart(settings, 'changed::icon-size', this, () =>
             this._updateWhenFullyReady());
+        Util.connectSmart(settings, 'changed::tray-icon-size', this, () =>
+            this.setIconSize(settings.get_int('tray-icon-size')));
         Util.connectSmart(settings, 'changed::custom-icons', this, () => {
             this._updateCustomIcons();
             this._invalidateIconWhenFullyReady();

@@ -48,6 +48,7 @@ export default class PillDockPreferences extends ExtensionPreferences {
             subtitle: '选择 Dock 与胶囊的视觉风格',
         });
         bindCombo(settings, 'dock-style', styleRow, [
+            {label: '精致分组', value: 'refined'},
             {label: '经典玻璃', value: 'classic'},
             {label: '极简药丸', value: 'pill'},
             {label: '深邃哑光', value: 'matte'},
@@ -64,6 +65,16 @@ export default class PillDockPreferences extends ExtensionPreferences {
             {label: '亮色', value: 'light'},
         ]);
         appearance.add(schemeRow);
+
+        const pillStyleRow = new Adw.ComboRow({
+            title: '胶囊排版',
+            subtitle: '分组模式用细分隔线切开状态、天气、时间与输入法；极简模式不留分隔线',
+        });
+        bindCombo(settings, 'pill-style', pillStyleRow, [
+            {label: '清爽分组', value: 'grouped'},
+            {label: '极简合并', value: 'minimal'},
+        ]);
+        appearance.add(pillStyleRow);
         page.add(appearance);
 
         // ===== 顶部胶囊 =====
@@ -94,6 +105,8 @@ export default class PillDockPreferences extends ExtensionPreferences {
             '蓝牙', '智能模式下仅连接设备时显示，并附信号强度');
         addSwitch(statusGroup, settings, 'pill-smart-mode',
             '智能显示模式', '按状态按需显示，避免胶囊常驻冗余图标');
+        addSwitch(statusGroup, settings, 'pill-show-values',
+            '显示数值', '在图标旁并排显示电量与信号百分比');
         const thresholdRow = new Adw.SpinRow({
             title: 'Wi-Fi 弱信号阈值',
             subtitle: '信号强度低于该百分比时显示 Wi-Fi 图标',
@@ -122,6 +135,8 @@ export default class PillDockPreferences extends ExtensionPreferences {
             '显示「应用程序」按钮', '点击打开 GNOME 应用网格');
         const mountsRow = addSwitch(dockGroup, settings, 'show-mounts',
             '显示卷宗与设备', 'U 盘、移动硬盘、网络卷等');
+        addSwitch(dockGroup, settings, 'dock-show-labels',
+            '悬停显示名称气泡', '鼠标悬停运行中程序或卷宗时，在图标上方显示名称');
         const onlyMountedRow = addSwitch(dockGroup, settings, 'show-mounts-only-mounted',
             '仅显示已挂载的卷宗');
         const networkRow = addSwitch(dockGroup, settings, 'show-mounts-network',
@@ -130,6 +145,8 @@ export default class PillDockPreferences extends ExtensionPreferences {
             Gio.SettingsBindFlags.DEFAULT);
         settings.bind('show-mounts', networkRow, 'sensitive',
             Gio.SettingsBindFlags.DEFAULT);
+        addSwitch(dockGroup, settings, 'dock-dedup-tray',
+            '托盘图标去重', '同一进程在托盘区已有图标时，不在运行区重复显示');
         // 托盘与运行区共用同一套图标规格，仅保留旧版托盘开关
         addSwitch(dockGroup, settings, 'legacy-tray-enabled',
             '启用旧版托盘图标', '兼容 XEmbed 遗留托盘应用；尺寸与运行区图标一致');

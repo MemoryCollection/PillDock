@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PillDock 美化方案预览</title>
+<style>
+  :root {
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans CJK SC", "PingFang SC", "Source Han Sans SC", sans-serif;
+    --page-bg: #0f0f13;
+    --page-fg: #e9e9ee;
+    --page-card: #191920;
+    --page-line: rgba(255,255,255,.10);
+    --page-muted: rgba(233,233,238,.62);
+
+    /* 桌面模拟 */
+    --wall-a: #2f6fb5;
+    --wall-b: #1c4a86;
+    --wall-c: #0b1830;
+
+    /* 胶囊/面板通用（暗色） */
+    --surface: rgba(26,28,34,.82);
+    --surface-bd: rgba(255,255,255,.14);
+    --fg: #f1f2f5;
+    --fg-muted: rgba(241,242,245,.60);
+    --fg-faint: rgba(241,242,245,.40);
+    --sep: rgba(255,255,255,.16);
+    --hover: rgba(255,255,255,.13);
+    --chip: rgba(255,255,255,.12);
+    --shadow: 0 10px 32px rgba(0,0,0,.45);
+  }
+  html[data-theme="light"] {
+    --page-bg: #f2f4f8;
+    --page-fg: #1d2028;
+    --page-card: #ffffff;
+    --page-line: rgba(20,24,35,.10);
+    --page-muted: rgba(29,32,40,.58);
+    --wall-a: #bcd8f5;
+    --wall-b: #8fb9e8;
+    --wall-c: #dfe9f6;
+    --surface: rgba(250,250,252,.86);
+    --surface-bd: rgba(0,0,0,.10);
+    --fg: #1f2128;
+    --fg-muted: rgba(31,33,40,.58);
+    --fg-faint: rgba(31,33,40,.36);
+    --sep: rgba(0,0,0,.14);
+    --hover: rgba(0,0,0,.08);
+    --chip: rgba(0,0,0,.07);
+    --shadow: 0 10px 30px rgba(20,30,60,.18);
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--page-bg); color: var(--page-fg);
+    font-family: var(--font); -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 28px 24px 72px; }
+
+  header { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end; justify-content: space-between; margin-bottom: 22px; }
+  h1 { font-size: 21px; font-weight: 500; margin: 0 0 6px; letter-spacing: .2px; }
+  .sub { font-size: 13px; color: var(--page-muted); line-height: 1.7; }
+  .seg { display: inline-flex; gap: 2px; padding: 3px; background: var(--page-card); border: 1px solid var(--page-line); border-radius: 10px; }
+  .seg button {
+    border: 0; background: transparent; color: var(--page-fg); font-family: inherit; font-size: 12.5px;
+    padding: 7px 13px; border-radius: 7px; cursor: pointer; opacity: .65;
+  }
+  .seg button.on { background: var(--page-fg); color: var(--page-bg); opacity: 1; font-weight: 500; }
+
+  h2 { font-size: 15px; font-weight: 500; margin: 34px 0 4px; display: flex; align-items: center; gap: 9px; }
+  h2 .tag { font-size: 11.5px; font-weight: 400; color: var(--page-muted); border: 1px solid var(--page-line); border-radius: 999px; padding: 2px 9px; }
+  .lead { font-size: 12.5px; color: var(--page-muted); margin: 0 0 14px; line-height: 1.7; }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 16px; }
+  .opt { background: var(--page-card); border: 1px solid var(--page-line); border-radius: 14px; overflow: hidden; }
+  .opt.best { border-color: rgba(56,138,221,.55); box-shadow: 0 0 0 1px rgba(56,138,221,.25); }
+  .opt-head { display: flex; align-items: baseline; gap: 8px; padding: 12px 15px 11px; border-bottom: 1px solid var(--page-line); }
+  .opt-head b { font-size: 13.5px; font-weight: 500; }
+  .opt-head .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: rgba(56,138,221,.16); color: #78b2f0; }
+  .opt-head .desc { font-size: 12px; color: var(--page-muted); margin-left: auto; }
+
+  .stage {
+    position: relative; height: 190px; overflow: hidden;
+    background:
+      radial-gradient(120% 100% at 20% 0%, var(--wall-a), transparent 62%),
+      linear-gradient(170deg, var(--wall-b), var(--wall-c));
+  }
+  .stage::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,.06), rgba(0,0,0,.22)); }
+
+  /* ===== 胶囊 ===== */
+  .pill {
+    position: absolute; left: 50%; top: 16px; transform: translateX(-50%);
+    display: flex; align-items: center; z-index: 2;
+    background: var(--surface); border: 1px solid var(--surface-bd);
+    box-shadow: var(--shadow), inset 0 1px 0 rgba(255,255,255,.10);
+    color: var(--fg); white-space: nowrap;
+  }
+  .pill .grp { display: flex; align-items: center; }
+  .pill .ic { display: flex; align-items: center; justify-content: center; color: var(--fg); opacity: .95; }
+  .pill .ic svg { display: block; }
+  .pill .num { font-variant-numeric: tabular-nums; }
+  .pill .sep { width: 1px; align-self: center; background: var(--sep); }
+  .pill .dot-btn { display: flex; align-items: center; justify-content: center; border-radius: 999px; }
+  .pill .dot-btn:hover { background: var(--hover); }
+
+  /* A 清爽分组 */
+  .pill-a { height: 40px; border-radius: 20px; padding: 0 12px; gap: 7px; }
+  .pill-a .sep { height: 18px; margin: 0 2px; }
+  .pill-a .st { display: flex; align-items: center; gap: 4px; padding: 4px 6px; border-radius: 12px; }
+  .pill-a .st:hover { background: var(--hover); }
+  .pill-a .clock { font-size: 13px; font-weight: 500; letter-spacing: .3px; }
+  .pill-a .date { font-size: 13px; color: var(--fg-muted); }
+  .pill-a .temp { font-size: 12.5px; color: var(--fg); font-variant-numeric: tabular-nums; }
+  .pill-a .im { font-size: 12.5px; color: var(--fg-muted); padding: 0 3px; }
+
+  /* B 数值标签 */
+  .pill-b { height: 44px; border-radius: 22px; padding: 0 12px; gap: 6px; }
+  .pill-b .sep { height: 20px; margin: 0 3px; }
+  .pill-b .chip {
+    display: flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px;
+    background: var(--chip); border-radius: 12px; font-size: 11.5px; font-weight: 500;
+  }
+  .pill-b .clock { font-size: 15px; font-weight: 500; letter-spacing: .3px; }
+  .pill-b .date { font-size: 12px; color: var(--fg-muted); }
+  .pill-b .dot-btn { width: 26px; height: 26px; }
+
+  /* C 极简 */
+  .pill-c { height: 38px; border-radius: 19px; padding: 0 14px; gap: 10px; }
+  .pill-c .sep { display: none; }
+  .pill-c .clock { font-size: 14px; font-weight: 500; letter-spacing: .4px; }
+  .pill-c .date { font-size: 14px; color: var(--fg-muted); }
+  .pill-c .temp { font-size: 13px; font-variant-numeric: tabular-nums; }
+
+  /* ===== Dock ===== */
+  .dock {
+    position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%);
+    display: flex; align-items: flex-end; z-index: 2;
+    background: var(--surface); border: 1px solid var(--surface-bd);
+    box-shadow: var(--shadow), inset 0 1px 0 rgba(255,255,255,.10);
+    color: var(--fg);
+  }
+  .dock .slot { position: relative; display: flex; align-items: center; justify-content: center; transform-origin: 50% 100%; transition: transform .14s cubic-bezier(.2,.8,.2,1); }
+  .dock .ico { display: flex; align-items: center; justify-content: center; border-radius: 9px; box-shadow: 0 2px 6px rgba(0,0,0,.30); }
+  .dock .dots { position: absolute; bottom: -2px; left: 50%; transform: translateX(-50%); display: flex; gap: 2px; }
+  .dock .dot { width: 3px; height: 3px; border-radius: 50%; background: var(--fg); opacity: .5; }
+  .dock .dot.on { opacity: .95; }
+  .dock .sep { width: 1px; align-self: center; background: var(--sep); }
+  .dock .tray { display: flex; align-items: center; justify-content: center; opacity: .9; }
+  .dock .grid-btn { display: flex; align-items: center; justify-content: center; border-radius: 11px; }
+  .dock .grid-btn:hover { background: var(--hover); }
+  .dock .tooltip {
+    position: absolute; bottom: 46px; left: 50%; transform: translateX(-50%);
+    background: var(--fg); color: var(--surface); font-size: 11.5px; padding: 3px 8px; border-radius: 7px;
+    white-space: nowrap; opacity: 0; transition: opacity .12s;
+  }
+  .dock .slot:hover .tooltip { opacity: 1; }
+
+  /* A 精致分组 */
+  .dock-a { height: 56px; border-radius: 18px; padding: 4px 8px; gap: 2px; }
+  .dock-a .slot { width: 40px; height: 40px; }
+  .dock-a .ico { width: 34px; height: 34px; }
+  .dock-a .sep { height: 26px; margin: 0 6px; }
+  .dock-a .tray { width: 30px; height: 30px; }
+  .dock-a .grid-btn { width: 38px; height: 38px; margin-left: 4px; }
+
+  /* B 名称气泡 */
+  .dock-b { height: 56px; border-radius: 18px; padding: 4px 8px; gap: 2px; }
+  .dock-b .slot { width: 40px; height: 40px; }
+  .dock-b .ico { width: 34px; height: 34px; border-radius: 10px; }
+  .dock-b .sep { height: 26px; margin: 0 6px; }
+  .dock-b .tray { width: 30px; height: 30px; }
+  .dock-b .grid-btn { width: 38px; height: 38px; margin-left: 4px; }
+  .dock-b .slot:hover .ico { box-shadow: 0 4px 12px rgba(0,0,0,.42); }
+
+  /* C 紧凑轻量 */
+  .dock-c { height: 48px; border-radius: 15px; padding: 3px 7px; gap: 1px; border-color: transparent; background: rgba(26,28,34,.72); }
+  .dock-c .slot { width: 34px; height: 34px; }
+  .dock-c .ico { width: 29px; height: 29px; border-radius: 8px; box-shadow: none; }
+  .dock-c .sep { height: 20px; margin: 0 5px; }
+  .dock-c .tray { width: 26px; height: 26px; }
+  .dock-c .grid-btn { width: 32px; height: 32px; margin-left: 3px; }
+
+  .notes { list-style: none; margin: 0; padding: 12px 15px 15px; }
+  .notes li { font-size: 12px; color: var(--page-muted); line-height: 1.85; padding-left: 15px; position: relative; }
+  .notes li::before { content: ""; position: absolute; left: 2px; top: 9px; width: 4px; height: 4px; border-radius: 50%; background: currentColor; opacity: .45; }
+  .notes b { color: var(--page-fg); font-weight: 500; }
+  code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 11.5px; background: var(--page-bg); border: 1px solid var(--page-line); border-radius: 5px; padding: 1px 5px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>PillDock 美化方案预览</h1>
+      <div class="sub">顶部胶囊 3 套 · 底部 Dock 3 套 · 鼠标悬停可体验放大与名称气泡</div>
+    </div>
+    <div class="seg" id="themeSel">
+      <button data-v="dark" class="on">暗色</button>
+      <button data-v="light">亮色</button>
+    </div>
+  </header>
+
+  <h2>顶部悬浮胶囊 <span class="tag">现状：电量% + WiFi% + 日期时间 + 输入法 + 天气 + 系统菜单，宽度失控且层级不分</span></h2>
+  <p class="lead">现状问题：① 6 组内容平铺，没有分组；② 百分比用 10px 粗体，与大字日期并排显得脏；③ 时间和日期同权重；④ 系统图标与原生指示器字号不一致。</p>
+  <div class="grid" id="pillGrid">
+
+    <div class="opt best">
+      <div class="opt-head"><b>A · 清爽分组</b><span class="badge">推荐</span><span class="desc">纯图标 + 分隔线分组</span></div>
+      <div class="stage">
+        <div class="pill pill-a">
+          <span class="grp st" title="电量 60%">
+            <span class="ic"><svg width="15" height="15" viewBox="0 0 16 16"><path d="M1.5 5.5h9a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M13 8v2.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path d="M2.6 6.4h5.4v5.2H2.6z" fill="currentColor"/></svg></span>
+          </span>
+          <span class="grp st" title="Wi-Fi 63%">
+            <span class="ic"><svg width="15" height="15" viewBox="0 0 16 16"><path d="M8 12.6 5.9 10.3a3 3 0 0 1 4.2 0zM3.8 8.1 2.4 6.6a8.2 8.2 0 0 1 11.2 0l-1.4 1.5a6.2 6.2 0 0 0-8.4 0z" fill="currentColor"/></svg></span>
+          </span>
+          <span class="sep"></span>
+          <span class="grp"><span class="ic"><svg width="15" height="15" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.1" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M8 .9v1.8M8 13.3v1.8M.9 8h1.8M13.3 8h1.8M2.9 2.9l1.3 1.3M11.8 11.8l1.3 1.3M13.1 2.9l-1.3 1.3M4.2 11.8l-1.3 1.3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg></span></span>
+          <span class="temp">-7°</span>
+          <span class="sep"></span>
+          <span class="grp"><span class="date">12月23日</span><span class="clock">15:02</span></span>
+          <span class="sep"></span>
+          <span class="grp"><span class="im">中</span></span>
+          <span class="grp dot-btn"><span class="ic"><svg width="15" height="15" viewBox="0 0 16 16"><path d="M2 4.5h5M9 4.5h5M2 8h9M13 8h1M2 11.5h2M6 11.5h8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><circle cx="8" cy="4.5" r="1.6" fill="currentColor"/><circle cx="12" cy="8" r="1.6" fill="currentColor"/><circle cx="5" cy="11.5" r="1.6" fill="currentColor"/></svg></span></span>
+        </div>
+      </div>
+      <ul class="notes">
+        <li><b>去掉百分比数字</b>，电量/网络只留图标，数值进 tooltip 与菜单</li>
+        <li>三级分隔线切分「系统状态 / 天气 / 时间 / 输入」四组</li>
+        <li>日期与时间同字号（13px），不做大小分级，保持整行同高</li>
+        <li>胶囊高度收到 40px，比现状更扁更省空间</li>
+      </ul>
+    </div>
+
+    <div class="opt">
+      <div class="opt-head"><b>B · 数值标签</b><span class="desc">数值装进小胶囊</span></div>
+      <div class="stage">
+        <div class="pill pill-b">
+          <span class="grp chip"><span class="ic"><svg width="14" height="14" viewBox="0 0 16 16"><path d="M1.5 5.5h9a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M13 8v2.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path d="M2.6 6.4h5.4v5.2H2.6z" fill="currentColor"/></svg></span><span class="num">60%</span></span>
+          <span class="grp chip"><span class="ic"><svg width="14" height="14" viewBox="0 0 16 16"><path d="M8 12.6 5.9 10.3a3 3 0 0 1 4.2 0zM3.8 8.1 2.4 6.6a8.2 8.2 0 0 1 11.2 0l-1.4 1.5a6.2 6.2 0 0 0-8.4 0z" fill="currentColor"/></svg></span><span class="num">63%</span></span>
+          <span class="sep"></span>
+          <span class="grp chip"><span class="ic"><svg width="14" height="14" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.1" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M8 .9v1.8M8 13.3v1.8M.9 8h1.8M13.3 8h1.8M2.9 2.9l1.3 1.3M11.8 11.8l1.3 1.3M13.1 2.9l-1.3 1.3M4.2 11.8l-1.3 1.3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg></span><span class="num">-7°</span></span>
+          <span class="sep"></span>
+          <span class="grp"><span class="date">12月23日</span><span class="clock">15:02</span></span>
+          <span class="sep"></span>
+          <span class="grp chip">中</span>
+          <span class="grp dot-btn"><span class="ic"><svg width="15" height="15" viewBox="0 0 16 16"><path d="M2 4.5h5M9 4.5h5M2 8h9M13 8h1M2 11.5h2M6 11.5h8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><circle cx="8" cy="4.5" r="1.6" fill="currentColor"/><circle cx="12" cy="8" r="1.6" fill="currentColor"/><circle cx="5" cy="11.5" r="1.6" fill="currentColor"/></svg></span></span>
+        </div>
+      </div>
+      <ul class="notes">
+        <li>每个数值装进<b>半透明圆角小标签</b>，信息感最强</li>
+        <li>百分比保留但降级为次要视觉，不与时间抢焦点</li>
+        <li>胶囊高 44px、圆角 22px，比现状略高一点点</li>
+        <li>代价：元素个数多，宽度比 A 方案长约 12%</li>
+      </ul>
+    </div>
+
+    <div class="opt">
+      <div class="opt-head"><b>C · 极简合并</b><span class="desc">只留必要信息</span></div>
+      <div class="stage">
+        <div class="pill pill-c">
+          <span class="grp st"><span class="ic"><svg width="15" height="15" viewBox="0 0 16 16"><path d="M1.5 5.5h9a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M13 8v2.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path d="M2.6 6.4h5.4v5.2H2.6z" fill="currentColor"/></svg></span></span>
+          <span class="grp st"><span class="ic"><svg width="15" height="15" viewBox="0 0 16 16"><path d="M8 12.6 5.9 10.3a3 3 0 0 1 4.2 0zM3.8 8.1 2.4 6.6a8.2 8.2 0 0 1 11.2 0l-1.4 1.5a6.2 6.2 0 0 0-8.4 0z" fill="currentColor"/></svg></span></span>
+          <span class="grp st"><span class="ic"><svg width="15" height="15" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.1" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M8 .9v1.8M8 13.3v1.8M.9 8h1.8M13.3 8h1.8M2.9 2.9l1.3 1.3M11.8 11.8l1.3 1.3M13.1 2.9l-1.3 1.3M4.2 11.8l-1.3 1.3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg></span></span>
+          <span class="temp">-7°</span>
+          <span class="grp"><span class="date">12月23日</span><span class="clock">15:02</span></span>
+          <span class="grp st"><span class="ic"><svg width="15" height="15" viewBox="0 0 16 16"><path d="M2 4.5h5M9 4.5h5M2 8h9M13 8h1M2 11.5h2M6 11.5h8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><circle cx="8" cy="4.5" r="1.6" fill="currentColor"/><circle cx="12" cy="8" r="1.6" fill="currentColor"/><circle cx="5" cy="11.5" r="1.6" fill="currentColor"/></svg></span></span>
+        </div>
+      </div>
+      <ul class="notes">
+        <li>去掉全部分隔线，用 10px 间距呼吸</li>
+        <li>时间最大 16px，日期与温度弱化</li>
+        <li>最窄（约 250px），适合小屏或追求极简</li>
+        <li>代价：功能分组信息丢失，一眼看不出哪块是什么</li>
+      </ul>
+    </div>
+
+  </div>
+
+  <h2>底部 Dock <span class="tag">现状：应用与托盘、网格按钮挤在一起，图标之间没有呼吸</span></h2>
+  <p class="lead">现状问题：① 图标 34px 几乎贴边（slot 40px），间距只有 2px；② 托盘区与网格按钮之间没有视觉分组；③ 托盘图标偏灰偏小，与应用图标不在同一视觉层级。</p>
+  <div class="grid" id="dockGrid">
+
+    <div class="opt best">
+      <div class="opt-head"><b>A · 精致分组</b><span class="badge">推荐</span><span class="desc">macOS 式分组 + 呼吸感</span></div>
+      <div class="stage">
+        <div class="dock dock-a">
+          <div class="slot"><div class="ico" style="background:#e8673a"><svg width="22" height="22" viewBox="0 0 24 24"><path d="M12 2c4 2 6 5 6 8.5 0 4-2.6 7-5 7-1 0-1.6-.5-2-1.2 1.9-.6 3-2 3-3.9 0-2.4-1.9-4.4-4.6-4.4-2.9 0-5.2 2.3-5.2 5.1 0 1 .2 1.7.5 2.4C3 14.4 2 12.4 2 10.5 2 7 6 4 12 2z" fill="#ffd36e"/></svg></div><div class="dots"><i class="dot on"></i></div></div>
+          <div class="slot"><div class="ico" style="background:#2b2f38"><svg width="22" height="22" viewBox="0 0 24 24"><path d="M5 8l4 4-4 4" stroke="#e6e9f0" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 16h7" stroke="#e6e9f0" stroke-width="1.8" stroke-linecap="round"/></svg></div><div class="dots"><i class="dot"></i><i class="dot on"></i></div></div>
+          <div class="sep"></div>
+          <div class="slot"><div class="ico" style="background:#3fae7d"><svg width="22" height="22" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="9" rx="2" fill="none" stroke="#fff" stroke-width="1.7"/><circle cx="12" cy="12.5" r="1.8" fill="#fff"/></svg></div></div>
+          <div class="sep"></div>
+          <div class="slot"><div class="tray"><svg width="20" height="20" viewBox="0 0 24 24"><path d="M12 20 8.5 16a5 5 0 0 1 7 0z" fill="currentColor"/><path d="M5.5 12.8 3 10.2a13 13 0 0 1 18 0l-2.5 2.6a9.6 9.6 0 0 0-13 0z" fill="currentColor"/></svg></div></div>
+          <div class="slot"><div class="tray"><svg width="20" height="20" viewBox="0 0 24 24"><path d="M4 9v6h4l5 5V4L8 9z" fill="currentColor"/><path d="M16 8.5a5 5 0 0 1 0 7" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg></div></div>
+          <div class="sep"></div>
+          <div class="slot"><div class="grid-btn"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="6" cy="6" r="2"/><circle cx="12" cy="6" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="6" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="18" cy="12" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="12" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg></div></div>
+        </div>
+      </div>
+      <ul class="notes">
+        <li>分隔线左右各留 6px 空白，三个区块清晰可辨</li>
+        <li>应用图标 34px / slot 40px，视觉间距拉到 8px</li>
+        <li>托盘图标统一 18px、90% 不透明度，降到次级层级</li>
+        <li>网格按钮独立成 38px 圆角方块，hover 有底色</li>
+      </ul>
+    </div>
+
+    <div class="opt">
+      <div class="opt-head"><b>B · 名称气泡</b><span class="desc">悬停显示应用名</span></div>
+      <div class="stage">
+        <div class="dock dock-b">
+          <div class="slot"><div class="tooltip">Firefox</div><div class="ico" style="background:#e8673a"><svg width="22" height="22" viewBox="0 0 24 24"><path d="M12 2c4 2 6 5 6 8.5 0 4-2.6 7-5 7-1 0-1.6-.5-2-1.2 1.9-.6 3-2 3-3.9 0-2.4-1.9-4.4-4.6-4.4-2.9 0-5.2 2.3-5.2 5.1 0 1 .2 1.7.5 2.4C3 14.4 2 12.4 2 10.5 2 7 6 4 12 2z" fill="#ffd36e"/></svg></div><div class="dots"><i class="dot on"></i></div></div>
+          <div class="slot"><div class="tooltip">终端</div><div class="ico" style="background:#2b2f38"><svg width="22" height="22" viewBox="0 0 24 24"><path d="M5 8l4 4-4 4" stroke="#e6e9f0" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 16h7" stroke="#e6e9f0" stroke-width="1.8" stroke-linecap="round"/></svg></div><div class="dots"><i class="dot"></i><i class="dot on"></i></div></div>
+          <div class="sep"></div>
+          <div class="slot"><div class="tooltip">移动硬盘</div><div class="ico" style="background:#3fae7d"><svg width="22" height="22" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="9" rx="2" fill="none" stroke="#fff" stroke-width="1.7"/><circle cx="12" cy="12.5" r="1.8" fill="#fff"/></svg></div></div>
+          <div class="sep"></div>
+          <div class="slot"><div class="tray"><svg width="20" height="20" viewBox="0 0 24 24"><path d="M12 20 8.5 16a5 5 0 0 1 7 0z" fill="currentColor"/><path d="M5.5 12.8 3 10.2a13 13 0 0 1 18 0l-2.5 2.6a9.6 9.6 0 0 0-13 0z" fill="currentColor"/></svg></div></div>
+          <div class="slot"><div class="tray"><svg width="20" height="20" viewBox="0 0 24 24"><path d="M4 9v6h4l5 5V4L8 9z" fill="currentColor"/><path d="M16 8.5a5 5 0 0 1 0 7" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg></div></div>
+          <div class="sep"></div>
+          <div class="slot"><div class="grid-btn"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="6" cy="6" r="2"/><circle cx="12" cy="6" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="6" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="18" cy="12" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="12" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg></div></div>
+        </div>
+      </div>
+      <ul class="notes">
+        <li>悬停图标上方弹出<b>名称气泡</b>（macOS 风），托盘图标也生效</li>
+        <li>同时加大悬停时的图标阴影，聚焦感更强</li>
+        <li>几何与 A 方案一致，可与 A 叠加使用</li>
+        <li>代价：托盘区弹名字可能显得啰嗦，可只给应用区开气泡</li>
+      </ul>
+    </div>
+
+    <div class="opt">
+      <div class="opt-head"><b>C · 紧凑轻量</b><span class="desc">小尺寸、弱边框</span></div>
+      <div class="stage">
+        <div class="dock dock-c">
+          <div class="slot"><div class="ico" style="background:#e8673a"><svg width="19" height="19" viewBox="0 0 24 24"><path d="M12 2c4 2 6 5 6 8.5 0 4-2.6 7-5 7-1 0-1.6-.5-2-1.2 1.9-.6 3-2 3-3.9 0-2.4-1.9-4.4-4.6-4.4-2.9 0-5.2 2.3-5.2 5.1 0 1 .2 1.7.5 2.4C3 14.4 2 12.4 2 10.5 2 7 6 4 12 2z" fill="#ffd36e"/></svg></div><div class="dots"><i class="dot on"></i></div></div>
+          <div class="slot"><div class="ico" style="background:#2b2f38"><svg width="19" height="19" viewBox="0 0 24 24"><path d="M5 8l4 4-4 4" stroke="#e6e9f0" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 16h7" stroke="#e6e9f0" stroke-width="1.8" stroke-linecap="round"/></svg></div><div class="dots"><i class="dot"></i><i class="dot on"></i></div></div>
+          <div class="sep"></div>
+          <div class="slot"><div class="ico" style="background:#3fae7d"><svg width="19" height="19" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="9" rx="2" fill="none" stroke="#fff" stroke-width="1.7"/><circle cx="12" cy="12.5" r="1.8" fill="#fff"/></svg></div></div>
+          <div class="sep"></div>
+          <div class="slot"><div class="tray"><svg width="17" height="17" viewBox="0 0 24 24"><path d="M12 20 8.5 16a5 5 0 0 1 7 0z" fill="currentColor"/><path d="M5.5 12.8 3 10.2a13 13 0 0 1 18 0l-2.5 2.6a9.6 9.2 0 0 0-13 0z" fill="currentColor"/></svg></div></div>
+          <div class="slot"><div class="tray"><svg width="17" height="17" viewBox="0 0 24 24"><path d="M4 9v6h4l5 5V4L8 9z" fill="currentColor"/><path d="M16 8.5a5 5 0 0 1 0 7" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg></div></div>
+          <div class="sep"></div>
+          <div class="slot"><div class="grid-btn"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="6" cy="6" r="2"/><circle cx="12" cy="6" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="6" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="18" cy="12" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="12" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg></div></div>
+        </div>
+      </div>
+      <ul class="notes">
+        <li>高度 56 → 48px，图标 34 → 29px，托盘 18 → 16px</li>
+        <li>去掉 1px 边框，只留阴影，背景更透明</li>
+        <li>屏幕占用最小，适合小分辨率或窗口多的场景</li>
+        <li>代价：图标变小，缩放上限也要相应下调</li>
+      </ul>
+    </div>
+
+  </div>
+</div>
+
+<script>
+  const root = document.documentElement;
+  document.querySelectorAll('#themeSel button').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('#themeSel button').forEach(x => x.classList.remove('on'));
+    b.classList.add('on');
+    root.dataset.theme = b.dataset.v;
+  }));
+
+  // macOS 式按距离放大
+  const MAX = 1.35, R = 140;
+  document.querySelectorAll('.dock').forEach(dock => {
+    const slots = [...dock.querySelectorAll('.slot')];
+    function magnify(px) {
+      const dr = dock.getBoundingClientRect();
+      slots.forEach(sl => {
+        const r = sl.getBoundingClientRect();
+        const cx = r.left + r.width / 2 - dr.left;
+        const d = Math.abs(px - cx);
+        const t = Math.max(0, 1 - d / R);
+        sl.style.transform = `scale(${(1 + (MAX - 1) * t * t).toFixed(3)})`;
+      });
+    }
+    dock.addEventListener('mousemove', e => magnify(e.clientX - dock.getBoundingClientRect().left));
+    dock.addEventListener('mouseleave', () => slots.forEach(s => s.style.transform = 'scale(1)'));
+  });
+</script>
+</body>
+</html>
