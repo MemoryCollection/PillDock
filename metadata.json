@@ -1,0 +1,7 @@
+{
+  "uuid": "pilldock@local",
+  "name": "PillDock",
+  "description": "Dock + top floating pill clock/widgets (skeleton)",
+  "shell-version": ["50"],
+  "version": 1
+}
