@@ -2,6 +2,7 @@
 // 托盘引擎移植自 ubuntu/gnome-shell-extension-appindicator（GPLv2+，见 tray/LICENSE）。
 // 运行区交互参考 ubuntu/dash-to-dock（GPLv2+，见其 LICENSE）。
 import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
 import GObject from 'gi://GObject';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
@@ -18,8 +19,9 @@ import {Intellihide, IntellihideMode} from './intellihide.js';
 import {
     PILL_LAYOUTS, SURFACE_GEOMETRY, DOCKED_PILL_HEIGHT, DOCKED_TIP,
     DOCKED_CUT, DOCKED_RADIUS, buildPalette, buildSurfaceStyle,
-    buildDockedPillStyle, parseCssRgba, traceDockedPill,
+    buildDockedPillStyle, parseCssRgba, traceDockedPill, tintSmartRgb,
 } from './surface.js';
+import {WallpaperColorProvider} from './wallpaper.js';
 import {PillStatusIndicators} from './pillStatus.js';
 import * as Interfaces from './tray/interfaces.js';
 import {gtype} from './tray/gtype.js';
@@ -189,6 +191,26 @@ export default class PillDockExtension extends Extension.Extension {
         ];
         // 托盘图标出现/消失/拿到 PID 时，重算运行区去重
         TrayHost.setOnChange?.(() => this._refreshApps());
+        // auto 明暗跟随 GNOME 系统（org.gnome.desktop.interface color-scheme）
+        this._interfaceSettings = new Gio.Settings({
+            schema_id: 'org.gnome.desktop.interface',
+        });
+        this._systemSchemeId = this._interfaceSettings.connect(
+            'changed::color-scheme', () => {
+                if (this._settings?.get_string('color-scheme') === 'auto')
+                    this._applyStyle();
+            });
+        // 智能底板颜色跟随壁纸切换
+        this._wallpaper = new WallpaperColorProvider();
+        this._backgroundSettings = new Gio.Settings({
+            schema_id: 'org.gnome.desktop.background',
+        });
+        this._backgroundChangedIds = [
+            'picture-uri', 'picture-uri-dark',
+        ].map(key => this._backgroundSettings.connect(`changed::${key}`, () => {
+            if (this._settings?.get_string('surface-color') === 'auto')
+                this._applyStyle();
+        }));
         this._applyStyle();
         this._takeoverEnabled = false;
         this._adoptedIndicators = new Map();
@@ -504,6 +526,19 @@ export default class PillDockExtension extends Extension.Extension {
                 this._settings?.disconnect(id);
             this._settingsChangedIds = [];
         }
+        if (this._systemSchemeId) {
+            this._interfaceSettings?.disconnect(this._systemSchemeId);
+            this._systemSchemeId = 0;
+        }
+        this._interfaceSettings = null;
+        if (this._backgroundChangedIds) {
+            for (const id of this._backgroundChangedIds)
+                this._backgroundSettings?.disconnect(id);
+            this._backgroundChangedIds = [];
+        }
+        this._backgroundSettings = null;
+        this._wallpaper?.destroy();
+        this._wallpaper = null;
         this._settings = null;
         this._mountsProvider?.destroy();
         this._mountsProvider = null;
@@ -730,10 +765,17 @@ export default class PillDockExtension extends Extension.Extension {
             return;
         const layout = PILL_LAYOUTS[this._settings.get_string('pill-style')] ??
             PILL_LAYOUTS.grouped;
-        const dark = this._settings.get_string('color-scheme') !== 'light';
-        const c = buildPalette(
-            this._settings.get_string('surface-color'), dark,
-            this._settings.get_int('surface-opacity'));
+        const scheme = this._settings.get_string('color-scheme');
+        const systemDark =
+            this._interfaceSettings?.get_string('color-scheme') === 'prefer-dark';
+        const dark = scheme === 'dark' || (scheme === 'auto' && systemDark);
+        const colorKey = this._settings.get_string('surface-color');
+        const smartRgb = colorKey === 'auto'
+            ? this._wallpaper?.getRgb(dark) : null;
+        this._smartBase = colorKey === 'auto'
+            ? tintSmartRgb(smartRgb, dark) : null;
+        const c = buildPalette(colorKey, dark,
+            this._settings.get_int('surface-opacity'), smartRgb);
 
         const docked = this._settings.get_string('pill-dock-mode') === 'docked';
         this._dockedMode = docked;

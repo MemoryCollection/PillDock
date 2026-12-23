@@ -111,14 +111,14 @@
       <description>Do not show a running-app icon when a visible tray icon belongs to the same process</description>
     </key>
     <key name="color-scheme" type="s">
-      <default>'dark'</default>
+      <default>'auto'</default>
       <summary>Color scheme for dock and pill</summary>
-      <description>One of dark, light</description>
+      <description>One of auto (follow system), dark, light</description>
     </key>
     <key name="surface-color" type="s">
-      <default>'slate'</default>
+      <default>'auto'</default>
       <summary>Background panel hue shared by dock and pill</summary>
-      <description>One of slate, obsidian, ocean, indigo, forest, teal, amber, rose</description>
+      <description>One of auto (adapt to wallpaper), slate, obsidian, ocean, indigo, forest, teal, amber, rose</description>
     </key>
     <key name="surface-opacity" type="i">
       <default>88</default>

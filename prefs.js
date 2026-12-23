@@ -5,7 +5,8 @@ import Gtk from 'gi://Gtk';
 
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
-import {SURFACE_COLORS, SURFACE_ORDER} from './surface.js';
+import {SURFACE_COLORS, SURFACE_ORDER, tintSmartRgb} from './surface.js';
+import {WallpaperColorProvider} from './wallpaper.js';
 
 // 字符串枚举键 <-> Adw.ComboRow 双向绑定
 function bindCombo(settings, key, row, values) {
@@ -35,15 +36,25 @@ function addSwitch(group, settings, key, title, subtitle = null) {
     return row;
 }
 
-// 背景板颜色色板：每块按当前明暗模式显示对应的真实底色，选中态加蓝环
-function buildColorSwatches(settings) {
+function effectiveDark(settings, ifaceSettings) {
+    const scheme = settings.get_string('color-scheme');
+    return scheme === 'dark' || (scheme === 'auto' &&
+        ifaceSettings.get_string('color-scheme') === 'prefer-dark');
+}
+
+function rgbHex(rgb) {
+    return '#' + rgb.map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
+}
+
+// 背景板颜色色板：每块按当前明暗模式显示对应的真实底色，选中态加蓝环；
+// 首块「智能取色」用四色环标示，内圈实时显示从壁纸派生的实际底色。
+function buildColorSwatches(settings, isDark, smartBase) {
     const box = new Gtk.Box({
         orientation: Gtk.Orientation.HORIZONTAL,
         spacing: 2,
         halign: Gtk.Align.END,
     });
     const swatches = [];
-    const isDark = () => settings.get_string('color-scheme') !== 'light';
     for (const key of SURFACE_ORDER) {
         const color = SURFACE_COLORS[key];
         const area = new Gtk.DrawingArea({
@@ -56,22 +67,46 @@ function buildColorSwatches(settings) {
             tooltip_text: color.name,
         });
         area.set_draw_func((_area, cr, w, h) => {
-            const [r, g, b] = isDark() ? color.dark : color.light;
             const cx = w / 2, cy = h / 2, radius = 9;
             if (settings.get_string('surface-color') === key) {
                 cr.setSourceRGBA(0.23, 0.45, 0.90, 1);
                 cr.setLineWidth(2);
-                cr.arc(cx, cy, radius + 2.5, 0, Math.PI * 2);
+                cr.arc(cx, cy, radius + 2.6, 0, Math.PI * 2);
                 cr.stroke();
             }
-            cr.setSourceRGBA(r / 255, g / 255, b / 255, 1);
-            cr.arc(cx, cy, radius, 0, Math.PI * 2);
-            cr.fill();
-            cr.setSourceRGBA(isDark() ? 1 : 0, isDark() ? 1 : 0,
-                isDark() ? 1 : 0, isDark() ? 0.30 : 0.18);
-            cr.setLineWidth(1);
-            cr.arc(cx, cy, radius, 0, Math.PI * 2);
-            cr.stroke();
+            if (key === 'auto') {
+                // 外圈四色环代表按壁纸自动取色
+                const segments = [
+                    [0.95, 0.45, 0.40], [0.98, 0.78, 0.35],
+                    [0.35, 0.78, 0.60], [0.35, 0.60, 0.95],
+                ];
+                for (let i = 0; i < segments.length; i++) {
+                    cr.setSourceRGBA(...segments[i], 1);
+                    cr.setLineWidth(2.5);
+                    cr.arc(cx, cy, radius - 0.5,
+                        i * Math.PI / 2, (i + 1) * Math.PI / 2);
+                    cr.stroke();
+                }
+                const rgb = smartBase();
+                cr.setSourceRGBA(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255, 1);
+                cr.arc(cx, cy, radius - 2.5, 0, Math.PI * 2);
+                cr.fill();
+                cr.setSourceRGBA(isDark() ? 1 : 0, isDark() ? 1 : 0,
+                    isDark() ? 1 : 0, isDark() ? 0.30 : 0.18);
+                cr.setLineWidth(1);
+                cr.arc(cx, cy, radius - 2.5, 0, Math.PI * 2);
+                cr.stroke();
+            } else {
+                const rgb = isDark() ? color.dark : color.light;
+                cr.setSourceRGBA(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255, 1);
+                cr.arc(cx, cy, radius, 0, Math.PI * 2);
+                cr.fill();
+                cr.setSourceRGBA(isDark() ? 1 : 0, isDark() ? 1 : 0,
+                    isDark() ? 1 : 0, isDark() ? 0.30 : 0.18);
+                cr.setLineWidth(1);
+                cr.arc(cx, cy, radius, 0, Math.PI * 2);
+                cr.stroke();
+            }
         });
         const gesture = new Gtk.GestureClick();
         gesture.connect('released', () => settings.set_string('surface-color', key));
@@ -79,10 +114,10 @@ function buildColorSwatches(settings) {
         box.append(area);
         swatches.push(area);
     }
-    const redraw = () => swatches.forEach(a => a.queue_draw());
-    settings.connect('changed::surface-color', redraw);
-    settings.connect('changed::color-scheme', redraw);
-    return box;
+    return {
+        box,
+        redraw: () => swatches.forEach(a => a.queue_draw()),
+    };
 }
 
 export default class PillDockPreferences extends ExtensionPreferences {
@@ -95,11 +130,22 @@ export default class PillDockPreferences extends ExtensionPreferences {
             title: '外观',
             description: '顶部胶囊与底部 Dock 共用同一套明暗、底色与透明度',
         });
+        const ifaceSettings = new Gio.Settings({
+            schema_id: 'org.gnome.desktop.interface',
+        });
+        const wallpaper = new WallpaperColorProvider();
+        const backgroundSettings = new Gio.Settings({
+            schema_id: 'org.gnome.desktop.background',
+        });
+        const isDark = () => effectiveDark(settings, ifaceSettings);
+        const smartBase = () => tintSmartRgb(wallpaper.getRgb(isDark()), isDark());
+
         const schemeRow = new Adw.ComboRow({
             title: '明暗模式',
-            subtitle: '仅保留暗色与亮色两种模式',
+            subtitle: '跟随系统时随 GNOME 明暗设置自动切换',
         });
         bindCombo(settings, 'color-scheme', schemeRow, [
+            {label: '跟随系统', value: 'auto'},
             {label: '暗色', value: 'dark'},
             {label: '亮色', value: 'light'},
         ]);
@@ -109,13 +155,21 @@ export default class PillDockPreferences extends ExtensionPreferences {
             title: '背景板颜色',
             subtitle: '',
         });
-        colorRow.add_suffix(buildColorSwatches(settings));
-        const syncColorSubtitle = () => {
+        const swatches = buildColorSwatches(settings, isDark, smartBase);
+        colorRow.add_suffix(swatches.box);
+        const refreshColors = () => {
+            swatches.redraw();
             const key = settings.get_string('surface-color');
-            colorRow.subtitle = SURFACE_COLORS[key]?.name ?? '石墨灰';
+            colorRow.subtitle = key === 'auto'
+                ? `智能取色 · 跟随壁纸（当前 ${rgbHex(smartBase())}）`
+                : (SURFACE_COLORS[key]?.name ?? '石墨灰');
         };
-        settings.connect('changed::surface-color', syncColorSubtitle);
-        syncColorSubtitle();
+        settings.connect('changed::surface-color', refreshColors);
+        settings.connect('changed::color-scheme', refreshColors);
+        ifaceSettings.connect('changed::color-scheme', refreshColors);
+        backgroundSettings.connect('changed::picture-uri', refreshColors);
+        backgroundSettings.connect('changed::picture-uri-dark', refreshColors);
+        refreshColors();
         appearance.add(colorRow);
 
         const opacityRow = new Adw.ActionRow({

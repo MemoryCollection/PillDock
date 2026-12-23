@@ -28,8 +28,10 @@ export const DOCKED_TIP = 10;    // 顶边向左右挑出的尖角
 export const DOCKED_CUT = 10;    // 弧线内收到竖直段的高度
 export const DOCKED_RADIUS = 15; // 底部大圆角
 
-// 背景板色调：暗/亮模式各给一组基色 RGB，alpha 由 surface-opacity 统一控制
+// 背景板色调：暗/亮模式各给一组基色 RGB，alpha 由 surface-opacity 统一控制。
+// auto 为智能模式：按壁纸主色相自动派生与明暗协调的底板色。
 export const SURFACE_COLORS = {
+    auto:     {name: '智能取色', dark: [26, 28, 34], light: [250, 250, 252]},
     slate:    {name: '石墨灰', dark: [26, 28, 34], light: [250, 250, 252]},
     obsidian: {name: '曜石黑', dark: [14, 15, 18], light: [240, 241, 244]},
     ocean:    {name: '深海蓝', dark: [18, 34, 56], light: [236, 244, 255]},
@@ -42,10 +44,62 @@ export const SURFACE_COLORS = {
 
 export const SURFACE_ORDER = Object.keys(SURFACE_COLORS);
 
+// 把壁纸主色调成低饱和、高对比的玻璃底板基色：保留壁纸色相，压低纯度与明度跨度
+export function tintSmartRgb(rgb, dark) {
+    if (!Array.isArray(rgb) || rgb.length < 3)
+        return dark ? SURFACE_COLORS.slate.dark : SURFACE_COLORS.slate.light;
+    const [h, s] = rgbToHsl(rgb[0], rgb[1], rgb[2]);
+    const sat = dark
+        ? Math.min(0.42, 0.14 + s * 0.36)
+        : Math.min(0.30, 0.06 + s * 0.24);
+    return hslToRgb(h, sat, dark ? 0.13 : 0.96);
+}
+
+function rgbToHsl(r, g, b) {
+    r /= 255; g /= 255; b /= 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    const l = (max + min) / 2;
+    let h = 0, s = 0;
+    if (max !== min) {
+        const d = max - min;
+        s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+        if (max === r)
+            h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
+        else if (max === g)
+            h = ((b - r) / d + 2) / 6;
+        else
+            h = ((r - g) / d + 4) / 6;
+    }
+    return [h, s, l];
+}
+
+function hslToRgb(h, s, l) {
+    if (s === 0) {
+        const v = Math.round(l * 255);
+        return [v, v, v];
+    }
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    const p = 2 * l - q;
+    const channel = t => {
+        t = (t + 1) % 1;
+        if (t < 1 / 6) return p + (q - p) * 6 * t;
+        if (t < 1 / 2) return q;
+        if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+        return p;
+    };
+    return [
+        Math.round(channel(h + 1 / 3) * 255),
+        Math.round(channel(h) * 255),
+        Math.round(channel(h - 1 / 3) * 255),
+    ];
+}
+
 // 由「色调 + 明暗 + 透明度」合成 Dock 与胶囊共用的配色
-export function buildPalette(colorKey, dark, opacityPercent) {
+export function buildPalette(colorKey, dark, opacityPercent, smartRgb = null) {
     const color = SURFACE_COLORS[colorKey] ?? SURFACE_COLORS.slate;
-    const [r, g, b] = dark ? color.dark : color.light;
+    const [r, g, b] = colorKey === 'auto'
+        ? tintSmartRgb(smartRgb, dark)
+        : (dark ? color.dark : color.light);
     const alpha = Math.min(1, Math.max(0.2, Number(opacityPercent) / 100));
     const bg = `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(2)})`;
     if (dark) {
