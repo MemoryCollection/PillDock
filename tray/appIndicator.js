@@ -33,6 +33,7 @@ import * as PixmapsUtils from './pixmapsUtils.js';
 import * as PromiseUtils from './promiseUtils.js';
 import * as SettingsManager from './settingsManager.js';
 import {DBusProxy} from './dbusProxy.js';
+import {gtype} from './gtype.js';
 
 Gio._promisify(Gio.File.prototype, 'read_async');
 Gio._promisify(GdkPixbuf.Pixbuf, 'get_file_info_async');
@@ -75,8 +76,9 @@ const SNIconType = Object.freeze({
     },
 });
 
-export const AppIndicatorProxy = GObject.registerClass(
-class AppIndicatorProxy extends DBusProxy {
+export const AppIndicatorProxy = GObject.registerClass({
+    GTypeName: gtype('AppIndicatorProxy'),
+}, class AppIndicatorProxy extends DBusProxy {
     static get interfaceInfo() {
         if (!this._interfaceInfo) {
             this._interfaceInfo = Gio.DBusInterfaceInfo.new_for_xml(
@@ -933,6 +935,7 @@ export class AppIndicator extends Signals.EventEmitter {
 }
 
 const StTextureCacheSkippingFileIcon = GObject.registerClass({
+    GTypeName: gtype('StTextureCacheSkippingFileIconImpl'),
     Implements: [Gio.Icon],
 }, class StTextureCacheSkippingFileIconImpl extends Gio.EmblemedIcon {
     _init(params) {
@@ -951,8 +954,9 @@ const StTextureCacheSkippingFileIcon = GObject.registerClass({
     }
 });
 
-export const IconActor = GObject.registerClass(
-class AppIndicatorsIconActor extends St.Icon {
+export const IconActor = GObject.registerClass({
+    GTypeName: gtype('AppIndicatorsIconActor'),
+}, class AppIndicatorsIconActor extends St.Icon {
     static get DEFAULT_STYLE() {
         const settings = SettingsManager.getDefaultGSettings();
         if (!settings.get_boolean('compact-mode-enabled'))

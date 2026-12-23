@@ -29,6 +29,7 @@ import * as MenuUtils from './menuUtils.js';
 import * as PromiseUtils from './promiseUtils.js';
 import * as Util from './util.js';
 import {DBusProxy} from './dbusProxy.js';
+import {gtype} from './gtype.js';
 
 Gio._promisify(GdkPixbuf.Pixbuf, 'new_from_stream_async');
 
@@ -215,6 +216,7 @@ export class DbusMenuItem extends Signals.EventEmitter {
  */
 
 export const DBusClient = GObject.registerClass({
+    GTypeName: gtype('AppIndicatorsDBusClient'),
     Signals: {'ready-changed': {}},
 }, class AppIndicatorsDBusClient extends DBusProxy {
     static get interfaceInfo() {

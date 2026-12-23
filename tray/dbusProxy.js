@@ -2,11 +2,13 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 
+import {gtype} from './gtype.js';
 import {CancellableChild, Logger} from './util.js';
 
 Gio._promisify(Gio.DBusProxy.prototype, 'init_async');
 
 export const DBusProxy = GObject.registerClass({
+    GTypeName: gtype('DBusProxy'),
     Signals: {'destroy': {}},
 }, class DBusProxy extends Gio.DBusProxy {
     static get TUPLE_VARIANT_TYPE() {

@@ -24,6 +24,7 @@ import * as Config from 'resource:///org/gnome/shell/misc/config.js';
 import * as Signals from 'resource:///org/gnome/shell/misc/signals.js';
 
 import {Logger} from './logger.js';
+import {gtype} from './gtype.js';
 import {BaseStatusIcon} from './indicatorStatusIcon.js';
 import {BUS_ADDRESS_REGEX} from './dbusUtils.js';
 
@@ -218,6 +219,7 @@ export function removeActor(obj, actor) {
 }
 
 export const CancellableChild = GObject.registerClass({
+    GTypeName: gtype('CancellableChild'),
     Properties: {
         'parent': GObject.ParamSpec.object(
             'parent', 'parent', 'parent',

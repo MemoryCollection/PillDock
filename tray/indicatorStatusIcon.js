@@ -30,8 +30,10 @@ import * as SettingsManager from './settingsManager.js';
 import * as TrayHost from './trayHost.js';
 import * as Util from './util.js';
 import * as DBusMenu from './dbusMenu.js';
+import {gtype} from './gtype.js';
 
-const DEFAULT_ICON_SIZE = 22;
+// 与 Dock 运行中程序区共用统一图标尺寸（见 pilldock.js ICON_SIZE）
+const DEFAULT_ICON_SIZE = 34;
 
 function getClutterSettings() {
     // When we will depend on GNOME 47 we can just use Clutter.Actor.get_context()
@@ -69,8 +71,9 @@ export function getAppIndicatorIcons() {
         i => i instanceof IndicatorStatusIcon);
 }
 
-export const BaseStatusIcon = GObject.registerClass(
-class IndicatorBaseStatusIcon extends PanelMenu.Button {
+export const BaseStatusIcon = GObject.registerClass({
+    GTypeName: gtype('IndicatorBaseStatusIcon'),
+}, class IndicatorBaseStatusIcon extends PanelMenu.Button {
     _init(menuAlignment, nameText, iconActor, dontCreateMenu) {
         super._init(menuAlignment, nameText, dontCreateMenu);
 
@@ -246,8 +249,9 @@ class IndicatorBaseStatusIcon extends PanelMenu.Button {
 /*
  * IndicatorStatusIcon implements an icon in the system status area
  */
-export const IndicatorStatusIcon = GObject.registerClass(
-class IndicatorStatusIcon extends BaseStatusIcon {
+export const IndicatorStatusIcon = GObject.registerClass({
+    GTypeName: gtype('IndicatorStatusIcon'),
+}, class IndicatorStatusIcon extends BaseStatusIcon {
     _init(indicator) {
         super._init(0.5, indicator.accessibleName,
             new AppIndicator.IconActor(indicator, DEFAULT_ICON_SIZE));
@@ -467,8 +471,9 @@ class IndicatorStatusIcon extends BaseStatusIcon {
     }
 });
 
-export const IndicatorStatusTrayIcon = GObject.registerClass(
-class IndicatorTrayIcon extends BaseStatusIcon {
+export const IndicatorStatusTrayIcon = GObject.registerClass({
+    GTypeName: gtype('IndicatorTrayIcon'),
+}, class IndicatorTrayIcon extends BaseStatusIcon {
     _init(icon) {
         super._init(0.5, icon.wm_class, icon, {dontCreateMenu: true});
         Util.Logger.debug(`Adding legacy tray icon ${this.uniqueId}`);
