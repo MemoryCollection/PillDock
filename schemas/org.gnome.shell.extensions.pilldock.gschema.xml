@@ -45,5 +45,10 @@
       <summary>Custom icons</summary>
       <description>Replace any icons with custom icons from themes</description>
     </key>
+    <key name="running-order" type="as">
+      <default>[]</default>
+      <summary>Running app order</summary>
+      <description>Manual order of unpinned running apps in the Dock</description>
+    </key>
   </schema>
 </schemalist>

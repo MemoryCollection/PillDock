@@ -27,6 +27,7 @@ const MAGNIFY_MAX_SCALE = 1.35;
 const MAGNIFY_RADIUS = 140;
 const MAGNIFY_DURATION = 140;
 const MAX_INDICATOR_DOTS = 3;
+const DRAG_THRESHOLD = 8;
 
 const DOCK_STYLE = `
     background-color: rgba(28, 28, 32, 0.82);
@@ -44,6 +45,11 @@ const PILL_STYLE = `
 
 const DOT_STYLE = 'background-color: rgba(255, 255, 255, 0.55); border-radius: 3px;';
 const DOT_FOCUSED_STYLE = 'background-color: rgba(255, 255, 255, 0.95); border-radius: 3px;';
+const DRAG_PLACEHOLDER_STYLE = `
+    background-color: rgba(255, 255, 255, 0.08);
+    border: 1px dashed rgba(255, 255, 255, 0.35);
+    border-radius: 10px;
+`;
 
 export default class PillDockExtension extends Extension.Extension {
     constructor(...args) {
@@ -55,6 +61,9 @@ export default class PillDockExtension extends Extension.Extension {
         this._isEnabled = false;
         this._statusNotifierWatcher = null;
         this._appIcons = new Map(); // appId -> {container, button, menu, indicator, dots, signals, app}
+        this._drag = null; // 拖动排序状态
+        this._suppressRefresh = false; // 批量重排收藏时抑制 changed 刷新
+        this._stageReleaseId = 0;
         this._watchDog = new Util.NameWatcher(StatusNotifierWatcher.WATCHER_BUS_NAME);
         this._watchDogId = this._watchDog.connect('vanished',
             () => this._maybeEnableTray());
@@ -76,8 +85,10 @@ export default class PillDockExtension extends Extension.Extension {
         this._isEnabled = true;
         SettingsManager.initialize(this);
         this._favorites = AppFavorites.getAppFavorites();
-        this._favoritesChangedId = this._favorites.connect(
-            'changed', () => this._refreshApps());
+        this._favoritesChangedId = this._favorites.connect('changed', () => {
+            if (!this._suppressRefresh)
+                this._refreshApps();
+        });
         this._menuManager = new PopupMenu.PopupMenuManager(this);
 
         this._buildUI();
@@ -92,16 +103,34 @@ export default class PillDockExtension extends Extension.Extension {
 
         this._stageMotionId = global.stage.connect('motion-event',
             (_stage, event) => {
-                this._updateMagnification(event.get_coords());
+                const coords = event.get_coords();
+                this._updateMagnification(coords);
+                this._updateDrag(coords);
+                return Clutter.EVENT_PROPAGATE;
+            });
+        this._stageReleaseId = global.stage.connect('button-release-event',
+            (_stage, event) => {
+                if (this._drag)
+                    this._finishDrag();
                 return Clutter.EVENT_PROPAGATE;
             });
         this._dockLeaveId = this._dock.connect('leave-event',
             () => this._resetMagnification());
         // Wayland 下鼠标移到应用窗口时 stage motion-event / dock leave-event 会丢失，
-        // 轮询 Mutter 始终维护的真实指针位置兜底，保证离开 Dock 后放大必然复位。
+        // 轮询 Mutter 始终维护的真实指针位置兜底，保证放大复位与拖动都可靠。
         this._magnifyTimerId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 60,
             () => {
-                this._updateMagnification(global.get_pointer());
+                const [px, py, mask] = global.get_pointer();
+                const coords = [px, py];
+                this._updateMagnification(coords);
+                this._updateDrag(coords);
+                // Wayland 下 button-release-event 可能丢失，用左键掩码兜底松手
+                if (this._drag?.active) {
+                    if (mask & Clutter.ModifierType.BUTTON1_MASK)
+                        this._drag.sawButton1 = true;
+                    else if (this._drag.sawButton1)
+                        this._finishDrag();
+                }
                 return GLib.SOURCE_CONTINUE;
             });
 
@@ -135,10 +164,15 @@ export default class PillDockExtension extends Extension.Extension {
             global.stage.disconnect(this._stageMotionId);
             this._stageMotionId = 0;
         }
+        if (this._stageReleaseId) {
+            global.stage.disconnect(this._stageReleaseId);
+            this._stageReleaseId = 0;
+        }
         if (this._magnifyTimerId) {
             GLib.Source.remove(this._magnifyTimerId);
             this._magnifyTimerId = 0;
         }
+        this._cancelDrag();
         this._menuManager = null;
         for (const item of this._appIcons.values())
             this._destroyAppIcon(item);
@@ -222,22 +256,28 @@ export default class PillDockExtension extends Extension.Extension {
     }
 
     _refreshApps() {
+        // 外部事件（应用启动/收藏变化）在拖动中到来时先结束拖动，避免顺序错乱
+        if (this._drag)
+            this._cancelDrag();
         const running = this._appSystem.get_running();
         const runningMap = new Map(running.map(app => [app.get_id(), app]));
         const desired = new Map();
 
-        // 固定应用优先，按 GNOME 原生收藏顺序（GNOME 50 的 getFavorites 返回 Shell.App 对象）
+        // 固定应用始终靠前，按 GNOME 原生收藏顺序（GNOME 50 的 getFavorites 返回 Shell.App 对象）
         for (const favApp of this._favorites.getFavorites()) {
             const id = favApp.get_id();
             const app = runningMap.get(id) ?? favApp;
             if (!desired.has(id))
                 desired.set(id, app);
         }
-        // 运行中但未固定的应用
-        for (const [id, app] of runningMap) {
-            if (!desired.has(id))
-                desired.set(id, app);
-        }
+        // 运行中但未固定的应用：按自定义顺序（running-order）排列，其余按运行顺序追加
+        const unpinned = [...runningMap.entries()].filter(([id]) => !desired.has(id));
+        const order = this.getSettings().get_strv('running-order');
+        const orderIndex = new Map(order.map((id, i) => [id, i]));
+        unpinned.sort(([a], [b]) =>
+            (orderIndex.get(a) ?? Infinity) - (orderIndex.get(b) ?? Infinity));
+        for (const [id, app] of unpinned)
+            desired.set(id, app);
 
         for (const [id, item] of this._appIcons) {
             if (!desired.has(id)) {
@@ -253,6 +293,11 @@ export default class PillDockExtension extends Extension.Extension {
                 this._appsBox.add_child(item.container);
             }
         }
+        // 按 desired 顺序重排已有图标（固定靠前 + 拖动排序结果）
+        let index = 0;
+        for (const id of desired.keys())
+            this._appsBox.set_child_at_index(this._appIcons.get(id).container, index++);
+
         this._refreshIndicators();
     }
 
@@ -271,7 +316,7 @@ export default class PillDockExtension extends Extension.Extension {
             accessibleName: app.get_name(),
         });
         button.connect('button-press-event', (actor, event) =>
-            this._onAppPress(app, event));
+            this._onAppButtonPress(app, item, event));
 
         // 运行指示器：叠在图标底部的小圆点，不占图标尺寸
         const indicator = new St.BoxLayout({
@@ -344,6 +389,162 @@ export default class PillDockExtension extends Extension.Extension {
                 dot.hide();
             }
         });
+    }
+
+    // ===== 拖动排序：左键按住拖动重排，固定项始终靠前 =====
+    _onAppButtonPress(app, item, event) {
+        const btn = event.get_button();
+        const state = event.get_state();
+        const modifier = state & (Clutter.ModifierType.CONTROL_MASK |
+            Clutter.ModifierType.SHIFT_MASK);
+        // 仅左键且无修饰键时进入「点击 or 拖动」候选，其余直接走点击逻辑
+        if (btn !== 1 || modifier) {
+            this._onAppPress(app, event);
+            return Clutter.EVENT_STOP;
+        }
+        const [x, y] = event.get_coords();
+        this._drag = {
+            app,
+            item,
+            startX: x,
+            startY: y,
+            active: false,
+            placeholder: null,
+            origIndex: this._appsBox.get_children().indexOf(item.container),
+        };
+        return Clutter.EVENT_STOP;
+    }
+
+    _updateDrag([mx, my]) {
+        const drag = this._drag;
+        if (!drag)
+            return;
+        if (!drag.active) {
+            if (Math.hypot(mx - drag.startX, my - drag.startY) < DRAG_THRESHOLD)
+                return;
+            this._beginDrag(mx, my);
+        }
+        // 让被拖图标跟随指针
+        drag.item.container.set_position(
+            mx - ITEM_SIZE / 2, my - ITEM_SIZE / 2);
+
+        // 按其他图标的中心 x 计算插入位置
+        const children = this._appsBox.get_children()
+            .filter(c => c !== drag.placeholder);
+        let target = children.length;
+        for (let i = 0; i < children.length; i++) {
+            const [ax] = children[i].get_transformed_position();
+            if (mx < ax + children[i].width / 2) {
+                target = i;
+                break;
+            }
+        }
+        // 固定项只能在固定区移动，非固定项只能在非固定区移动，保证「固定自动靠前」
+        const pinnedCount = this._favorites.getFavorites().length;
+        const pinned = this._favorites.isFavorite(drag.app.get_id());
+        const len = children.length + 1; // 含占位符
+        target = pinned
+            ? Math.max(0, Math.min(target, pinnedCount - 1))
+            : Math.max(pinnedCount, Math.min(target, len - 1));
+        drag.placeholderPos = target;
+        this._appsBox.set_child_at_index(drag.placeholder, target);
+    }
+
+    _beginDrag(mx, my) {
+        const drag = this._drag;
+        drag.active = true;
+        this._resetMagnification();
+        if (this._menuManager.activeMenu)
+            this._menuManager.activeMenu.close(false);
+
+        const placeholder = new St.Bin({
+            width: ITEM_SIZE,
+            height: ITEM_SIZE,
+        });
+        placeholder.set_style(DRAG_PLACEHOLDER_STYLE);
+        drag.placeholder = placeholder;
+        drag.placeholderPos = drag.origIndex;
+
+        const container = drag.item.container;
+        container.remove_all_transitions();
+        container._pilldockScale = 1;
+        container.scaleX = 1;
+        container.scaleY = 1;
+        this._appsBox.remove_child(container);
+        this._appsBox.insert_child_at_index(placeholder, drag.origIndex);
+        Main.layoutManager.uiGroup.add_child(container);
+        container.set_position(mx - ITEM_SIZE / 2, my - ITEM_SIZE / 2);
+        container.set_pivot_point(0.5, 0.5);
+        container.scaleX = 1.1;
+        container.scaleY = 1.1;
+        container.opacity = 220;
+    }
+
+    _finishDrag() {
+        const drag = this._drag;
+        this._drag = null;
+        if (!drag.active) {
+            // 未超过阈值 → 视为普通点击
+            this._onAppPress(drag.app, {get_button: () => 1, get_state: () => 0});
+            return;
+        }
+        const container = drag.item.container;
+        const pos = drag.placeholderPos;
+        this._appsBox.remove_child(drag.placeholder);
+        drag.placeholder.destroy();
+        Main.layoutManager.uiGroup.remove_child(container);
+        container.set_pivot_point(0.5, 1.0);
+        container.scaleX = 1;
+        container.scaleY = 1;
+        container.opacity = 255;
+        this._appsBox.insert_child_at_index(container, pos);
+
+        // 从当前 _appsBox 顺序推导新的收藏顺序与运行顺序
+        const favIds = this._favorites.getFavorites().map(a => a.get_id());
+        const favSet = new Set(favIds);
+        const newPinned = [];
+        const newRunning = [];
+        for (const child of this._appsBox.get_children()) {
+            const entry = [...this._appIcons.entries()]
+                .find(([, item]) => item.container === child);
+            if (!entry)
+                continue;
+            if (favSet.has(entry[0]))
+                newPinned.push(entry[0]);
+            else
+                newRunning.push(entry[0]);
+        }
+
+        // 批量重排收藏与自定义运行顺序，期间抑制 changed 信号
+        this._suppressRefresh = true;
+        try {
+            for (let i = 0; i < newPinned.length; i++) {
+                const cur = this._favorites.getFavorites()[i]?.get_id();
+                if (cur !== newPinned[i])
+                    this._favorites.moveFavoriteToPos(newPinned[i], i);
+            }
+            this.getSettings().set_strv('running-order', newRunning);
+        } finally {
+            this._suppressRefresh = false;
+        }
+        this._refreshApps();
+    }
+
+    _cancelDrag() {
+        const drag = this._drag;
+        this._drag = null;
+        if (!drag || !drag.active)
+            return;
+        const container = drag.item.container;
+        this._appsBox.remove_child(drag.placeholder);
+        drag.placeholder.destroy();
+        Main.layoutManager.uiGroup.remove_child(container);
+        container.set_pivot_point(0.5, 1.0);
+        container.scaleX = 1;
+        container.scaleY = 1;
+        container.opacity = 255;
+        this._appsBox.insert_child_at_index(container,
+            Math.min(drag.origIndex, this._appsBox.get_children().length));
     }
 
     // 统一处理左键 / 中键 / 右键与修饰键
@@ -482,7 +683,8 @@ export default class PillDockExtension extends Extension.Extension {
                        my >= dy - 30 && my <= dy + dh + 24;
 
         const actors = [
-            ...this._appsBox.get_children(),
+            ...this._appsBox.get_children().filter(
+                c => c !== this._drag?.placeholder),
             ...TrayHost.getIconActors(),
         ];
 
@@ -513,7 +715,8 @@ export default class PillDockExtension extends Extension.Extension {
 
     _resetMagnification() {
         const actors = [
-            ...(this._appsBox?.get_children() ?? []),
+            ...(this._appsBox?.get_children() ?? []).filter(
+                c => c !== this._drag?.placeholder),
             ...TrayHost.getIconActors(),
         ];
         for (const actor of actors) {
