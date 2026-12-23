@@ -14,6 +14,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
 import * as Mounts from './mounts.js';
+import {PillStatusIndicators} from './pillStatus.js';
 import * as Interfaces from './tray/interfaces.js';
 import {SettingsManager} from './tray/settingsManager.js';
 import * as StatusNotifierWatcher from './tray/statusNotifierWatcher.js';
@@ -210,6 +211,11 @@ export default class PillDockExtension extends Extension.Extension {
                 () => this._syncTopPanel()),
             settings.connect('changed::dock-style', () => this._applyStyle()),
             settings.connect('changed::color-scheme', () => this._applyStyle()),
+            settings.connect('changed::pill-show-power', () => this._pillStatus?.sync()),
+            settings.connect('changed::pill-show-wifi', () => this._pillStatus?.sync()),
+            settings.connect('changed::pill-show-bluetooth', () => this._pillStatus?.sync()),
+            settings.connect('changed::pill-smart-mode', () => this._pillStatus?.sync()),
+            settings.connect('changed::pill-wifi-threshold', () => this._pillStatus?.sync()),
         ];
         // auto 模式跟随 GNOME 系统明暗（org.gnome.desktop.interface color-scheme）
         this._interfaceSettings = new Gio.Settings({
@@ -240,6 +246,14 @@ export default class PillDockExtension extends Extension.Extension {
         });
         this._syncShowAppsButton();
         this._syncTopPanel();
+        this._pillStatus = new PillStatusIndicators({
+            pill: this._pill,
+            settings,
+            isActive: () => this._takeoverEnabled,
+            onChanged: () => this._updatePositions(),
+        });
+        this._pillStatus.setStyle(this._sysMenuFg, this._sysMenuHover);
+        this._pillStatus.sync();
         this._refreshMounts(this._mountsProvider.getEntries());
         this._refreshApps();
 
@@ -485,6 +499,8 @@ export default class PillDockExtension extends Extension.Extension {
 
         TrayHost.clear();
         TrayHost.setContainer(null);
+        this._pillStatus?.destroy();
+        this._pillStatus = null;
         this._destroyUI();
         SettingsManager.destroy();
     }
@@ -604,6 +620,7 @@ export default class PillDockExtension extends Extension.Extension {
         this._sysMenuFg = c.fg;
         this._sysMenuHover = dark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(0, 0, 0, 0.10)';
         this._refreshSysMenuBtnStyle();
+        this._pillStatus?.setStyle(c.fg, this._sysMenuHover);
         for (const sep of this._separators)
             sep.set_style(`background-color: ${c.sep};`);
 
@@ -696,11 +713,15 @@ export default class PillDockExtension extends Extension.Extension {
             return;
         if (!this._settings.get_boolean('takeover-top-panel')) {
             this._restoreTopPanel();
+            this._pill.visible = false;
+            this._pillStatus?.sync();
             return;
         }
         this._enableTopPanelTakeover();
         // 接管已生效时切换「接管系统菜单」：动态显隐自绘图标按钮
         this._syncSysMenuButton();
+        this._pill.visible = true;
+        this._pillStatus?.sync();
     }
 
     // 按 takeover-system-menu 开关在胶囊内显示/隐藏自绘系统菜单图标
@@ -816,6 +837,8 @@ export default class PillDockExtension extends Extension.Extension {
         for (const role of roles)
             this._adoptIndicator(role, panel.statusArea[role], wantSysMenu);
         this._syncSysMenuButton();
+        this._pill.visible = true;
+        this._pillStatus?.sync();
     }
 
     _pillRoleRank(role, wantSysMenu) {
@@ -870,6 +893,9 @@ export default class PillDockExtension extends Extension.Extension {
         if (!this._takeoverEnabled)
             return;
         this._takeoverEnabled = false;
+        if (this._pill)
+            this._pill.visible = false;
+        this._pillStatus?.sync();
         // 移除自绘系统菜单按钮，并归还快速设置菜单的锚点到原生按钮
         if (this._sysMenuBtn && this._pill?.contains(this._sysMenuBtn))
             this._pill.remove_child(this._sysMenuBtn);

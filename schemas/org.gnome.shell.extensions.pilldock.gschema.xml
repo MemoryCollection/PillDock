@@ -95,5 +95,26 @@
       <summary>Color scheme for dock and pill</summary>
       <description>One of auto (follow system), dark, light</description>
     </key>
+    <key name="pill-show-power" type="b">
+      <default>false</default>
+      <summary>Show power indicator in the pill</summary>
+    </key>
+    <key name="pill-show-wifi" type="b">
+      <default>false</default>
+      <summary>Show Wi-Fi indicator in the pill</summary>
+    </key>
+    <key name="pill-show-bluetooth" type="b">
+      <default>false</default>
+      <summary>Show Bluetooth indicator in the pill</summary>
+    </key>
+    <key name="pill-smart-mode" type="b">
+      <default>true</default>
+      <summary>Only show status indicators when relevant</summary>
+      <description>Power on battery, Bluetooth when connected, Wi-Fi when offline or weak</description>
+    </key>
+    <key name="pill-wifi-threshold" type="i">
+      <default>50</default>
+      <summary>Wi-Fi weak signal threshold in percent</summary>
+    </key>
   </schema>
 </schemalist>

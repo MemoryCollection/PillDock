@@ -81,6 +81,39 @@ export default class PillDockPreferences extends ExtensionPreferences {
             Gio.SettingsBindFlags.DEFAULT);
         page.add(pillGroup);
 
+        // ===== 胶囊状态图标 =====
+        const statusGroup = new Adw.PreferencesGroup({
+            title: '胶囊状态图标',
+            description: '在胶囊上单独显示对应图标，点击图标可打开相应设置面板',
+        });
+        addSwitch(statusGroup, settings, 'pill-show-power',
+            '电源', '智能模式下仅使用电池时显示');
+        addSwitch(statusGroup, settings, 'pill-show-wifi',
+            'Wi-Fi', '智能模式下断网或信号低于阈值时显示');
+        addSwitch(statusGroup, settings, 'pill-show-bluetooth',
+            '蓝牙', '智能模式下仅连接设备时显示，并附信号强度');
+        addSwitch(statusGroup, settings, 'pill-smart-mode',
+            '智能显示模式', '按状态按需显示，避免胶囊常驻冗余图标');
+        const thresholdRow = new Adw.SpinRow({
+            title: 'Wi-Fi 弱信号阈值',
+            subtitle: '信号强度低于该百分比时显示 Wi-Fi 图标',
+            adjustment: new Gtk.Adjustment({
+                value: 50, lower: 10, upper: 90, step_increment: 10,
+            }),
+            digits: 0,
+        });
+        settings.bind('pill-wifi-threshold', thresholdRow, 'value',
+            Gio.SettingsBindFlags.DEFAULT);
+        statusGroup.add(thresholdRow);
+        const updateStatusSensitivity = () => {
+            statusGroup.sensitive = settings.get_boolean('takeover-top-panel');
+            thresholdRow.sensitive = settings.get_boolean('pill-smart-mode');
+        };
+        settings.connect('changed::takeover-top-panel', updateStatusSensitivity);
+        settings.connect('changed::pill-smart-mode', updateStatusSensitivity);
+        updateStatusSensitivity();
+        page.add(statusGroup);
+
         // ===== Dock =====
         const dockGroup = new Adw.PreferencesGroup({title: 'Dock'});
         addSwitch(dockGroup, settings, 'hide-overview-dash',
